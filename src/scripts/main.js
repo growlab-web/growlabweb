@@ -252,15 +252,22 @@ function initPage() {
   const initSections = () => {
 
   /* APARICIÓN LIGADA AL SCROLL: cada pieza entra transparente, un poco más abajo y desenfocada, y se va mostrando y enfocando a
-     medida que avanza el scroll (si se vuelve hacia arriba, se desenfoca otra vez). Termina de enfocarse cuando su borde de arriba
-     llega a la altura `until` de la pantalla o, si está al final de la página y no puede subir tanto, justo al terminar el scroll.
+     medida que avanza el scroll (si se vuelve hacia arriba, se desenfoca otra vez). Cuándo termina de
+     enfocarse lo decide endOf: como muy tarde, cuando ya se ve entera o cuando su sección ya se ve completa.
      Lo que ya está a la vista al abrir la página no espera al scroll: hace su entrada solo. */
   const blurPx = (px) => (isTouch ? Math.round(px / 2) : px);
   const inView = (el) => { const r = el.getBoundingClientRect(); return r.height > 0 && r.top < innerHeight * 0.9; };
   // posición de la pieza en la página, sin contar el desplazamiento que le pone su propia animación
   const topOf = (el) => el.getBoundingClientRect().top + scrollY - (Number(gsap.getProperty(el, 'y')) || 0);
   const startOf = (el) => () => Math.max(0, topOf(el) - innerHeight * 0.98);
-  const endOf = (el, until) => () => { const s = Math.max(0, topOf(el) - innerHeight * 0.98); return Math.max(s + 1, Math.min(ScrollTrigger.maxScroll(window) - 2, topOf(el) - innerHeight * until)); };
+  // la pieza queda del todo nítida en lo que ocurra primero: su borde de arriba llega a la altura `until` de la pantalla, ya se ve
+  // entera (su borde de abajo pasa del 88 % de la pantalla), su sección ya se ve completa, o se llega al fondo de la página
+  const endOf = (el, until) => () => {
+    const top = topOf(el), bottom = top + el.offsetHeight, s = Math.max(0, top - innerHeight * 0.98);
+    const sec = el.closest('section, footer');
+    const secEnd = sec ? sec.getBoundingClientRect().bottom + scrollY - innerHeight : Infinity;
+    return Math.max(s + 1, Math.min(ScrollTrigger.maxScroll(window) - 2, top - innerHeight * until, bottom - innerHeight * 0.88, secEnd));
+  };
   // until: a qué altura de la pantalla (desde arriba) la pieza ya está del todo enfocada
   const reveal = (els, { blur: b = 10, y = 40, x = 0, group = null, stagger = 0.1, until = 0.6 } = {}) => {
     els = (typeof els === 'string' ? $$(els) : els).filter(Boolean);
