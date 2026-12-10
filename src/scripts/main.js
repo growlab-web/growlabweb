@@ -251,6 +251,29 @@ function initPage() {
   // el resto de secciones se prepara aparte: en táctil, un momento después, para no competir con la entrada del hero
   const initSections = () => {
 
+  /* APARICIÓN LIGADA AL SCROLL: cada pieza entra transparente, un poco más abajo y desenfocada, y se va mostrando y enfocando a
+     medida que avanza el scroll (si se vuelve hacia arriba, se desenfoca otra vez). Termina de enfocarse cuando su borde de arriba
+     llega a la altura `until` de la pantalla o, si está al final de la página y no puede subir tanto, justo al terminar el scroll.
+     Lo que ya está a la vista al abrir la página no espera al scroll: hace su entrada solo. */
+  const blurPx = (px) => (isTouch ? Math.round(px / 2) : px);
+  const inView = (el) => { const r = el.getBoundingClientRect(); return r.height > 0 && r.top < innerHeight * 0.9; };
+  // posición de la pieza en la página, sin contar el desplazamiento que le pone su propia animación
+  const topOf = (el) => el.getBoundingClientRect().top + scrollY - (Number(gsap.getProperty(el, 'y')) || 0);
+  const startOf = (el) => () => Math.max(0, topOf(el) - innerHeight * 0.98);
+  const endOf = (el, until) => () => { const s = Math.max(0, topOf(el) - innerHeight * 0.98); return Math.max(s + 1, Math.min(ScrollTrigger.maxScroll(window) - 2, topOf(el) - innerHeight * until)); };
+  // until: a qué altura de la pantalla (desde arriba) la pieza ya está del todo enfocada
+  const reveal = (els, { blur: b = 10, y = 40, x = 0, group = null, stagger = 0.1, until = 0.6 } = {}) => {
+    els = (typeof els === 'string' ? $$(els) : els).filter(Boolean);
+    if (!els.length) return;
+    const from = { opacity: 0, y, x, filter: `blur(${blurPx(b)}px)` };
+    const to = { opacity: 1, y: 0, x: 0, filter: 'blur(0px)' };
+    const now = els.filter(inView), later = els.filter((el) => !inView(el));
+    if (now.length) gsap.fromTo(now, from, { ...to, duration: 1.1, stagger, delay: 0.1, ease: 'power3.out', clearProps: 'filter,transform,opacity' });
+    const st = (trigger) => ({ trigger, start: startOf(trigger), end: endOf(trigger, until), scrub: 0.6, invalidateOnRefresh: true });
+    if (group) { if (later.length) gsap.fromTo(later, from, { ...to, ease: 'none', stagger, scrollTrigger: st(group) }); }   // piezas en fila: avanzan juntas, escalonadas
+    else later.forEach((el) => gsap.fromTo(el, from, { ...to, ease: 'none', scrollTrigger: st(el) }));
+  };
+
   /* MARQUEE: se mueve según el scroll, en direcciones opuestas */
   if ($('[data-marquee]')) {
     $$('[data-marquee-row]').forEach((row) => {
@@ -306,10 +329,7 @@ function initPage() {
     svcTrack.addEventListener('scroll', () => { upd(); clearTimeout(idle); idle = setTimeout(settle, 140); }, { passive: true });
     window.addEventListener('resize', () => { jump(setW()); upd(); });
     jump(setW()); upd();
-    gsap.from('[data-services-head] > *', {
-      y: 60, opacity: 0, ...blur(12), stagger: 0.15, duration: 1, ease: 'expo.out',
-      scrollTrigger: { trigger: '[data-services]', start: isTouch ? 'top 95%' : 'top 70%' },
-    });
+    reveal('[data-services-head] > *', { y: 60, blur: 12, group: $('[data-services]'), stagger: 0.15 });
   }
 
   /* CTA: texto gigante que crece y se asienta */
@@ -336,25 +356,29 @@ function initPage() {
     });
   });
 
-  /* ENTRADAS de lo que no tenía animación propia: marquesina, antetítulos, tarjetas de servicios, contacto y pie */
-  const enter = (els, trigger, vars = {}, start = 'top 85%') => {
-    if (isTouch) { start = 'top 97%'; vars = { ...vars, duration: 0.8 }; }   // en el teléfono las piezas aparecen en cuanto asoman
-    els = (typeof els === 'string' ? $$(els) : els).filter(Boolean);
-    if (els.length) gsap.from(els, { y: 40, opacity: 0, ...blur(10), duration: 1, ease: 'expo.out', stagger: 0.08, ...vars, scrollTrigger: { trigger: trigger || els[0], start } });
-  };
-  enter('[data-marquee]', null, { y: 30, duration: 1.2 }, 'top 92%');
-  $$('[data-manifesto]').forEach((m) => enter([m.previousElementSibling], m.parentElement));
-  enter(svcCards, '[data-services]', { y: 0, x: 140, stagger: 0.09, duration: 1.1 }, 'top 75%');
+  /* ENTRADAS de lo que no tenía animación propia (ver reveal arriba) */
+  reveal('[data-marquee]', { y: 30 });
+  $$('[data-manifesto]').forEach((m) => reveal([m.previousElementSibling]));
+  reveal(svcCards, { y: 0, x: 140, group: $('[data-services]'), stagger: 0.12 });
   $$('[data-contact]').forEach((c) => {
-    enter([c.firstElementChild], c, { y: 0, x: -50, duration: 1.3 }, 'top 75%');
-    enter($$('[data-contact-form] > *', c), $('[data-contact-form]', c), { y: 26, stagger: 0.06, duration: 0.9 }, 'top 88%');
+    reveal([c.firstElementChild], { y: 0, x: -50 });
+    reveal($$('[data-contact-form] > *', c), { y: 26 });
   });
-  enter('footer > *', 'footer', { y: 20, stagger: 0.1 }, 'top 98%');
-
-  /* REVELADO: cualquier bloque marcado con data-reveal sube, se enfoca y aparece al entrar en pantalla */
-  $$('[data-reveal]').forEach((el) => {
-    gsap.from(el, { y: 50, opacity: 0, ...blur(12), duration: isTouch ? 0.8 : 1, ease: 'expo.out', scrollTrigger: { trigger: el, start: isTouch ? 'top 97%' : 'top 88%' } });
-  });
+  reveal('footer > *', { y: 0 });     // el pie sólo se enfoca: si bajara, alargaría la página y no terminaría de enfocarse al llegar al fondo
+  reveal('[data-reveal]', { y: 50, blur: 12 });
+  // blog: tarjetas del listado y, en cada artículo, la cabecera, la portada y cada párrafo, título, lista o imagen del texto
+  reveal('[data-blog-item] .post-card', { y: 40, blur: 12 });
+  reveal('[data-blog-post] > nav, [data-blog-post] header > *, [data-blog-post] > figure, .prose-blog > *, [data-blog-post] > div:not(:has(.prose-blog)), [data-blog-post] > p, [data-blog-post] > aside', { y: 30, blur: 10, until: 0.8 });   // al leer, el texto se enfoca antes
+  // el listado del blog cambia de página sin recargar: al hacerlo, se recalculan los puntos de cada tarjeta
+  addEventListener('blog:page', () => ScrollTrigger.refresh());
+  // si la página cambia de alto después de calcular los puntos (imágenes o letras que terminan de cargar), se recalculan:
+  // así lo que está al final siempre termina de enfocarse justo al llegar al fondo
+  let pageH = 0, hT = 0;
+  ScrollTrigger.addEventListener('refresh', () => { pageH = document.documentElement.scrollHeight; });
+  new ResizeObserver(() => {
+    if (Math.abs(document.documentElement.scrollHeight - pageH) < 2) return;
+    clearTimeout(hT); hT = setTimeout(() => ScrollTrigger.refresh(), 250);
+  }).observe(document.body);
 
   ScrollTrigger.refresh();
   scrollToHash();

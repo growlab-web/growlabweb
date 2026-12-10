@@ -181,6 +181,7 @@ cats.forEach((c) => { views[c.slug] = { color: c.color, eyebrow: t('Blog · Cate
       on.slice(from, to).forEach((it, i) => { it.hidden = false; if (page === 1 && i === 0) it.querySelector('.post-card')?.classList.add('is-featured'); });
       renderPager(cat, page, total);
       cur = { cat, page };
+      dispatchEvent(new Event('blog:page'));          // las animaciones ligadas al scroll recalculan sus puntos
       return page;
     }
 
