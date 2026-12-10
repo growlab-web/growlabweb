@@ -16,6 +16,10 @@ const used = new Set(all.map((p) => p.data.category));
 const cats = categoriesFor(lang).filter((c) => used.has(c.slug));            // sólo categorías con artículos
 const visible = all.filter((p) => !current || p.data.category === current);
 const featuredId = visible[0]?.id;
+// paginación: la primera página lleva el destacado (ocupa una fila entera) y 9 más; las siguientes, 9 cada una.
+// Se pinta la primera página y el script cambia de página sin recargar (?pagina=2 · ?page=2 en inglés).
+const FIRST = 10, PER = 9;
+const firstPage = new Set(visible.slice(0, FIRST).map((p) => p.id));
 const chip = 'blog-chip gtm-blog-categoria inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-4 py-2.5 font-ui text-[.88rem] transition-colors';
 const ALL = 'var(--color-secondary)';      // «Todo» usa el verde de la marca
 // textos de cada vista, para que el filtro pueda cambiar la cabecera sin recargar
@@ -23,7 +27,7 @@ const views = { '': { color: ALL, eyebrow: 'Blog', title: t('Ideas para crecer c
 cats.forEach((c) => { views[c.slug] = { color: c.color, eyebrow: t('Blog · Categoría', 'Blog · Category'), title: c.name, text: c.description, doc: t(`${c.name}: artículos y guías | Blog de GrowLab`, `${c.name}: articles and guides | GrowLab Blog`) }; });
 ---
 
-<section data-blog-list data-views={JSON.stringify(views)} class="relative z-[1] mx-auto max-w-[1240px] px-(--pad) pb-[12vh] pt-[clamp(130px,20vh,200px)]">
+<section data-blog-list data-views={JSON.stringify(views)} data-first={FIRST} data-per={PER} class="relative z-[1] mx-auto max-w-[1240px] px-(--pad) pb-[12vh] pt-[clamp(130px,20vh,200px)]">
   <!-- Cabecera: el texto cambia con el filtro. Su alto se fija al de la vista más alta (lo mide el script), así al filtrar no se
        mueve nada de lo que hay debajo. -->
   <header data-reveal class="blog-head relative max-w-[760px]">
@@ -49,9 +53,12 @@ cats.forEach((c) => { views[c.slug] = { color: c.color, eyebrow: t('Blog · Cate
     </div>
   ) : (
     <div data-blog-grid class="mt-14 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-      {all.map((p) => <div data-blog-item data-category={p.data.category} hidden={current ? p.data.category !== current : undefined} class:list={['contents']}><PostCard post={p} featured={p.id === featuredId} /></div>)}
+      {all.map((p) => <div data-blog-item data-category={p.data.category} hidden={!firstPage.has(p.id) || undefined} class:list={['contents']}><PostCard post={p} featured={p.id === featuredId} /></div>)}
     </div>
   )}
+
+  <!-- paginación: los números los pinta el script según la categoría elegida; si todo cabe en una página, no se muestra -->
+  <nav data-blog-pager aria-label={t('Páginas del blog', 'Blog pages')} data-prev={t('Anterior', 'Previous')} data-next={t('Siguiente', 'Next')} data-page-label={t('Página', 'Page')} class="blog-pager mt-14 flex flex-wrap items-center justify-center gap-2" hidden></nav>
 </section>
 
 <style>
@@ -73,6 +80,14 @@ cats.forEach((c) => { views[c.slug] = { color: c.color, eyebrow: t('Blog · Cate
   /* «Todo»: el punto reúne los colores de todas las categorías */
   .blog-chip__dot--all { background: conic-gradient(#ff9f7a, #ffd27a, #6df2c0, #6fe3f2, #7fa8ff, #b69cff, #ff8fd0, #ff9f7a); box-shadow: 0 0 10px rgba(182, 156, 255, 0.6); }
   .blog-chip[aria-current='page'] .blog-chip__dot { background: #0a0a0a; box-shadow: none; }
+  /* paginación: botones redondos como los filtros; la página actual, rellena con el verde de la marca */
+  .blog-pager :global(.blog-page) { display: inline-flex; min-width: 2.75rem; height: 2.75rem; align-items: center; justify-content: center; gap: 0.4rem; padding: 0 1rem; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.14); font-family: var(--font-ui); font-size: 0.9rem; color: rgba(255, 255, 255, 0.85); transition: background-color 0.3s, border-color 0.3s, color 0.3s, transform 0.2s; }
+  .blog-pager :global(.blog-page:hover) { border-color: var(--color-secondary); color: #fff; }
+  .blog-pager :global(.blog-page:active) { transform: scale(0.95); }
+  .blog-pager :global(.blog-page[aria-current='page']) { border-color: var(--color-secondary); background: var(--color-secondary); color: #0a0a0a; }
+  .blog-pager :global(.blog-page[aria-disabled='true']) { opacity: 0.3; pointer-events: none; }
+  .blog-pager :global(.blog-page--num) { padding: 0; }
+  @media (max-width: 639px) { .blog-pager :global(.blog-page__txt) { display: none; } }
 </style>
 
 <script>
@@ -120,42 +135,86 @@ cats.forEach((c) => { views[c.slug] = { color: c.color, eyebrow: t('Blog · Cate
     }
     centerChip(chips.find((c) => c.getAttribute('aria-current') === 'page')?.dataset.cat ?? '', false);
 
-    // pinta la vista: textos, botón activo, tarjetas visibles y cuál es la destacada
-    function apply(cat: string) {
+    // paginación: la página 1 lleva el destacado y FIRST-1 tarjetas más; las demás, PER cada una
+    const EN = document.documentElement.lang === 'en';
+    const PARAM = EN ? 'page' : 'pagina';                   // ?pagina=2 · ?page=2
+    const FIRST = Number(list.dataset.first) || 10, PER = Number(list.dataset.per) || 9;
+    const pager = list.querySelector<HTMLElement>('[data-blog-pager]');
+    const matching = (cat: string) => items.filter((it) => !cat || it.dataset.category === cat);
+    const pagesOf = (n: number) => (n <= FIRST ? 1 : 1 + Math.ceil((n - FIRST) / PER));
+    const range = (p: number) => (p === 1 ? [0, FIRST] : [FIRST + (p - 2) * PER, FIRST + (p - 1) * PER]);
+    const pageFromUrl = () => Math.max(1, parseInt(new URLSearchParams(location.search).get(PARAM) || '1', 10) || 1);
+    const urlFor = (path: string, p: number) => { const u = new URL(path, location.href); if (p > 1) u.searchParams.set(PARAM, String(p)); else u.searchParams.delete(PARAM); return u.pathname + u.search; };
+    let cur = { cat: chips.find((c) => c.getAttribute('aria-current') === 'page')?.dataset.cat ?? '', page: 1 };
+
+    // botones: « Anterior · 1 2 3 · Siguiente »; con muchas páginas se recortan con «…» alrededor de la actual
+    function renderPager(cat: string, page: number, total: number) {
+      if (!pager) return;
+      pager.hidden = total < 2;
+      if (total < 2) { pager.innerHTML = ''; return; }
+      const base = location.pathname;
+      const nums: (number | '…')[] = [];
+      for (let i = 1; i <= total; i++) {
+        if (i === 1 || i === total || Math.abs(i - page) <= 1) nums.push(i);
+        else if (nums[nums.length - 1] !== '…') nums.push('…');
+      }
+      const a = (p: number, html: string, cls: string, extra = '') => `<a href="${urlFor(base, p)}" data-page="${p}" class="blog-page gtm-blog-pagina ${cls}" ${extra}>${html}</a>`;
+      pager.innerHTML =
+        a(Math.max(1, page - 1), `<span aria-hidden="true">←</span><span class="blog-page__txt">${pager.dataset.prev}</span>`, '', page === 1 ? 'aria-disabled="true" tabindex="-1"' : `rel="prev"`) +
+        nums.map((n) => n === '…' ? '<span class="blog-page blog-page--num" aria-hidden="true">…</span>'
+          : a(n, String(n), 'blog-page--num', `aria-label="${pager.dataset.pageLabel} ${n}"${n === page ? ' aria-current="page"' : ''}`)).join('') +
+        a(Math.min(total, page + 1), `<span class="blog-page__txt">${pager.dataset.next}</span><span aria-hidden="true">→</span>`, '', page === total ? 'aria-disabled="true" tabindex="-1"' : `rel="next"`);
+    }
+
+    // pinta la vista: textos, botón activo, tarjetas de la página elegida y cuál es la destacada (sólo en la página 1)
+    function apply(cat: string, page = 1) {
       const v = views[cat] || views[''];
       set('[data-blog-eyebrow]', v.eyebrow); set('[data-blog-title]', v.title); set('[data-blog-text]', v.text);
       const eb = list.querySelector<HTMLElement>('[data-blog-eyebrow]'); if (eb && v.color) eb.style.color = v.color;   // la cabecera toma el color de la categoría
-      document.title = v.doc;
+      const on = matching(cat), total = pagesOf(on.length);
+      page = Math.min(Math.max(1, page), total);
+      document.title = page > 1 ? `${v.doc} · ${pager?.dataset.pageLabel} ${page}` : v.doc;
       chips.forEach((c) => { if (c.dataset.cat === cat) c.setAttribute('aria-current', 'page'); else c.removeAttribute('aria-current'); });
       centerChip(cat);
-      let first = true;
-      items.forEach((it) => {
-        const on = !cat || it.dataset.category === cat;
-        it.hidden = !on;
-        it.querySelector('.post-card')?.classList.toggle('is-featured', on && first);
-        if (on) first = false;
-      });
+      const [from, to] = range(page);
+      items.forEach((it) => { it.hidden = true; it.querySelector('.post-card')?.classList.remove('is-featured'); });
+      on.slice(from, to).forEach((it, i) => { it.hidden = false; if (page === 1 && i === 0) it.querySelector('.post-card')?.classList.add('is-featured'); });
+      renderPager(cat, page, total);
+      cur = { cat, page };
+      return page;
     }
 
-    // transición: la cabecera y las tarjetas salen (se desvanecen y bajan un poco), se cambia la vista y entran escalonadas;
-    // la rejilla anima su alto para que lo de abajo (el pie) no salte de golpe
-    function show(cat: string, animate: boolean) {
-      if (!animate || reduce || !grid || !head) { apply(cat); return; }
+    // al cambiar de página se sube hasta los filtros, para empezar a leer desde arriba de la lista
+    function scrollToList() {
+      const target = chipRow || grid;
+      if (!target) return;
+      const lenis = (window as any).__lenis;
+      if (lenis) lenis.scrollTo(target, { offset: -130, duration: reduce ? 0 : 0.9 });
+      else target.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth' });
+    }
+
+    // transición: la cabecera (si cambia la categoría) y las tarjetas salen (se desvanecen y bajan un poco), se cambia la vista
+    // y entran escalonadas; la rejilla anima su alto para que lo de abajo (el pie) no salte de golpe
+    function show(cat: string, page: number, animate: boolean) {
+      const headToo = cat !== cur.cat;
+      if (!animate || reduce || !grid || !head) { apply(cat, page); return; }
       busy = busy.then(async () => {
         const out = [...items].filter((it) => !it.hidden).map((it) => it.querySelector<HTMLElement>('.post-card')).filter(Boolean) as HTMLElement[];
         const h0 = grid.offsetHeight;
         await Promise.all([
-          head.animate([{ opacity: 1, transform: 'none', filter: 'blur(0)' }, { opacity: 0, transform: 'translateY(-10px)', filter: 'blur(6px)' }], { duration: 220, easing: 'ease-in', fill: 'forwards' }).finished,
-          ...out.map((c, i) => c.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(16px) scale(.98)' }], { duration: 200, delay: i * 25, easing: 'ease-in', fill: 'forwards' }).finished),
+          headToo && head.animate([{ opacity: 1, transform: 'none', filter: 'blur(0)' }, { opacity: 0, transform: 'translateY(-10px)', filter: 'blur(6px)' }], { duration: 220, easing: 'ease-in', fill: 'forwards' }).finished,
+          ...out.map((c, i) => c.animate([{ opacity: 1, transform: 'none', filter: 'blur(0)' }, { opacity: 0, transform: 'translateY(16px) scale(.98)', filter: 'blur(6px)' }], { duration: 200, delay: i * 25, easing: 'ease-in', fill: 'forwards' }).finished),
         ]);
-        apply(cat);
+        apply(cat, page);
         out.forEach((c) => c.getAnimations().forEach((a) => a.cancel()));
         const h1 = grid.offsetHeight;
         if (h0 !== h1) grid.animate([{ height: h0 + 'px', overflow: 'hidden' }, { height: h1 + 'px', overflow: 'hidden' }], { duration: 380, easing: ease });
-        head.getAnimations().forEach((a) => a.cancel());
-        head.animate([{ opacity: 0, transform: 'translateY(12px)', filter: 'blur(6px)' }, { opacity: 1, transform: 'none', filter: 'blur(0)' }], { duration: 420, easing: ease });
+        if (headToo) {
+          head.getAnimations().forEach((a) => a.cancel());
+          head.animate([{ opacity: 0, transform: 'translateY(12px)', filter: 'blur(6px)' }, { opacity: 1, transform: 'none', filter: 'blur(0)' }], { duration: 420, easing: ease });
+        }
         const inn = [...items].filter((it) => !it.hidden).map((it) => it.querySelector<HTMLElement>('.post-card')).filter(Boolean) as HTMLElement[];
-        inn.forEach((c, i) => c.animate([{ opacity: 0, transform: 'translateY(22px) scale(.98)' }, { opacity: 1, transform: 'none' }], { duration: 480, delay: 60 + i * 70, easing: ease, fill: 'backwards' }));
+        inn.forEach((c, i) => c.animate([{ opacity: 0, transform: 'translateY(22px) scale(.98)', filter: 'blur(8px)' }, { opacity: 1, transform: 'none', filter: 'blur(0)' }], { duration: 480, delay: 60 + i * 70, easing: ease, fill: 'backwards' }));
       });
     }
 
@@ -163,24 +222,44 @@ cats.forEach((c) => { views[c.slug] = { color: c.color, eyebrow: t('Blog · Cate
       if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;   // abrir en otra pestaña sigue funcionando
       e.preventDefault();
       const cat = c.dataset.cat || '';
-      if (c.getAttribute('aria-current') === 'page') return;
-      show(cat, true);
-      history.pushState({ cat }, '', c.getAttribute('href') || '/blog');
-      syncLangSwitch(c);
+      if (c.getAttribute('aria-current') === 'page' && cur.page === 1) return;
+      show(cat, 1, true);
+      history.pushState({ cat, page: 1 }, '', c.getAttribute('href') || '/blog');
+      syncLangSwitch();
       track('blog_filter', { category: cat || 'todas' });
     }));
-    // el botón ES | EN del menú sigue a la categoría elegida (sin recargar, la página cambió de dirección)
-    function syncLangSwitch(chip: HTMLAnchorElement) {
-      const EN = document.documentElement.lang === 'en';
+
+    pager?.addEventListener('click', (e) => {
+      const a = (e.target as HTMLElement).closest<HTMLAnchorElement>('a[data-page]');
+      if (!a || e.metaKey || e.ctrlKey || e.shiftKey || (e as MouseEvent).button !== 0) return;
+      e.preventDefault();
+      const page = Number(a.dataset.page);
+      if (a.getAttribute('aria-disabled') === 'true' || page === cur.page) return;
+      show(cur.cat, page, true);
+      history.pushState({ cat: cur.cat, page }, '', urlFor(location.pathname, page));
+      syncLangSwitch();
+      scrollToList();
+      track('blog_page', { page, category: cur.cat || 'todas' });
+    });
+
+    // el botón ES | EN del menú sigue a la categoría y la página elegidas (sin recargar, la página cambió de dirección)
+    function syncLangSwitch() {
+      const chip = chips.find((c) => c.dataset.cat === cur.cat);
       const other = document.getElementById(EN ? 'menu-idioma-es' : 'menu-idioma-en');
-      if (other && chip.dataset.alt) other.setAttribute('href', chip.dataset.alt);
+      if (other && chip?.dataset.alt) other.setAttribute('href', chip.dataset.alt + (cur.page > 1 ? `?${EN ? 'pagina' : 'page'}=${cur.page}` : ''));
     }
     // botón atrás / adelante del navegador
     addEventListener('popstate', () => {
       const here = location.pathname.replace(/\/$/, '');
       const chip = chips.find((x) => new URL(x.href).pathname.replace(/\/$/, '') === here) || chips[0];
-      show(chip.dataset.cat || '', true);
-      syncLangSwitch(chip);
+      show(chip?.dataset.cat || '', pageFromUrl(), true);
+      syncLangSwitch();
     });
+
+    // al abrir: la página que diga la dirección (si no existe, la última que haya)
+    const first = pageFromUrl();
+    const shown = apply(cur.cat, first);
+    if (shown !== first) history.replaceState(null, '', urlFor(location.pathname, shown));
+    if (shown > 1) syncLangSwitch();
   }
 </script>
