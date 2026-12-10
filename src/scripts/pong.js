@@ -71,7 +71,7 @@ export function initPong(canvas, { onScore = () => {}, onState = () => {} } = {}
     ctx.strokeStyle = 'rgba(255,255,255,.14)'; ctx.lineWidth = 2; ctx.setLineDash([6, 10]);
     ctx.beginPath(); ctx.moveTo(w / 2, 10); ctx.lineTo(w / 2, h - 10); ctx.stroke(); ctx.setLineDash([]);
     ctx.fillStyle = 'rgba(255,255,255,.07)'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.font = `600 ${Math.min(h * 0.62, w * 0.3)}px "Host Grotesk", system-ui, sans-serif`;
+    ctx.font = `600 ${Math.min(h * 0.62, w * 0.3)}px "Google Sans Flex", system-ui, sans-serif`;
     ctx.fillText(String(score), w / 2, h / 2 + 4);
     // barras
     ctx.fillStyle = '#fff';
@@ -82,12 +82,12 @@ export function initPong(canvas, { onScore = () => {}, onState = () => {} } = {}
     ctx.beginPath(); ctx.arc(ball.x, ball.y, ball.r, 0, 6.283); ctx.fill(); ctx.shadowBlur = 0;
     // mensajes
     if (state !== 'juego') {
-      ctx.fillStyle = '#fff'; ctx.font = `600 ${w < 500 ? 15 : 18}px "Host Grotesk", system-ui, sans-serif`;
+      ctx.fillStyle = '#fff'; ctx.font = `600 ${w < 500 ? 15 : 18}px "Google Sans Flex", system-ui, sans-serif`;
       const touch = window.matchMedia('(pointer: coarse)').matches, EN = document.documentElement.lang === 'en';
       ctx.fillText(state === 'fin'
         ? (EN ? `It got away · ${score} ${score === 1 ? 'bounce' : 'bounces'}` : `Se te escapó · ${score} ${score === 1 ? 'rebote' : 'rebotes'}`)
         : (EN ? 'Stop the ball with the paddles' : 'Para la pelota con las barras'), w / 2, h / 2 - 44);
-      ctx.fillStyle = SKY; ctx.font = `500 ${w < 500 ? 12 : 13}px "Host Grotesk", system-ui, sans-serif`;
+      ctx.fillStyle = SKY; ctx.font = `500 ${w < 500 ? 12 : 13}px "Google Sans Flex", system-ui, sans-serif`;
       ctx.fillText(EN
         ? (state === 'fin' ? (touch ? 'Tap to play again' : 'Click to play again') : (touch ? 'Tap to start · move your finger up and down' : 'Click to start · move the mouse up and down'))
         : (state === 'fin' ? (touch ? 'Toca para jugar otra vez' : 'Haz clic para jugar otra vez') : (touch ? 'Toca para empezar · mueve el dedo arriba y abajo' : 'Haz clic para empezar · mueve el ratón arriba y abajo')), w / 2, h / 2 + 48);

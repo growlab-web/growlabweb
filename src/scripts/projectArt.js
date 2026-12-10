@@ -3,8 +3,8 @@
  * Cada función dibuja una "captura" de sitio web con la paleta del proyecto.
  * makeArt(project, kind, w, h) → <canvas>   (kind: 'cover' | 'stats' | 'catalog' | 'hero' | 'editorial' | 'mobile')
  */
-const SANS = '"Host Grotesk", system-ui, sans-serif';
-const DISPLAY = '"Syne", "Host Grotesk", system-ui, sans-serif';
+const SANS = '"Google Sans Flex", system-ui, sans-serif';
+const DISPLAY = '"Syne", "Google Sans Flex", system-ui, sans-serif';
 const SERIF = 'Georgia, "Times New Roman", serif';
 
 const rr = (ctx, x, y, w, h, r) => { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); };

@@ -67,7 +67,7 @@ export async function initPortfolio(root) {
 
   /* ===================== Fuentes (para dibujar las imágenes) ===================== */
   try {
-    await Promise.all([document.fonts.load('800 40px "Syne"'), document.fonts.load('700 22px "Syne"'), document.fonts.load('500 14px "Host Grotesk"')]);
+    await Promise.all([document.fonts.load('800 40px "Syne"'), document.fonts.load('700 22px "Syne"'), document.fonts.load('500 14px "Google Sans Flex"')]);
   } catch (e) { /* se usa la fuente de reserva */ }
 
   /* ===================== Paneles (proyectos) ===================== */
