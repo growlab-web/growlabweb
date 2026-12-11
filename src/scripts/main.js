@@ -252,7 +252,7 @@ function initPage() {
   const initSections = () => {
 
   /* APARICIÓN LIGADA AL SCROLL: cada pieza entra transparente, un poco más abajo y desenfocada, y se va mostrando y enfocando a
-     medida que avanza el scroll (si se vuelve hacia arriba, se desenfoca otra vez). Cuándo termina de
+     medida que avanza el scroll. Sólo avanza: si se vuelve hacia arriba, lo ya mostrado se queda (no deja huecos vacíos). Cuándo termina de
      enfocarse lo decide endOf: como muy tarde, cuando ya se ve entera o cuando su sección ya se ve completa.
      Lo que ya está a la vista al abrir la página no espera al scroll: hace su entrada solo. */
   const blurPx = (px) => (isTouch ? Math.round(px / 2) : px);
@@ -276,9 +276,21 @@ function initPage() {
     const to = { opacity: 1, y: 0, x: 0, filter: 'blur(0px)' };
     const now = els.filter(inView), later = els.filter((el) => !inView(el));
     if (now.length) gsap.fromTo(now, from, { ...to, duration: 1.1, stagger, delay: 0.1, ease: 'power3.out', clearProps: 'filter,transform,opacity' });
-    const st = (trigger) => ({ trigger, start: startOf(trigger), end: endOf(trigger, until), scrub: 0.6, invalidateOnRefresh: true });
-    if (group) { if (later.length) gsap.fromTo(later, from, { ...to, ease: 'none', stagger, scrollTrigger: st(group) }); }   // piezas en fila: avanzan juntas, escalonadas
-    else later.forEach((el) => gsap.fromTo(el, from, { ...to, ease: 'none', scrollTrigger: st(el) }));
+    // la animación sigue al scroll con un poco de suavizado, pero nunca retrocede; al completarse se retira su punto de control
+    const follow = (targets, trigger, vars) => {
+      const tw = gsap.fromTo(targets, from, { ...to, ...vars, ease: 'none', paused: true });
+      ScrollTrigger.create({
+        trigger, start: startOf(trigger), end: endOf(trigger, until), invalidateOnRefresh: true,
+        onUpdate: (self) => {
+          if (self.progress <= tw.progress()) return;
+          gsap.to(tw, { progress: self.progress, duration: 0.6, ease: 'power2.out', overwrite: true });
+          if (self.progress >= 1) self.kill();
+        },
+        onRefresh: (self) => { if (self.progress > tw.progress()) tw.progress(self.progress); },   // al abrir la página más abajo
+      });
+    };
+    if (group) { if (later.length) follow(later, group, { stagger }); }   // piezas en fila: avanzan juntas, escalonadas
+    else later.forEach((el) => follow(el, el, {}));
   };
 
   /* MARQUEE: se mueve según el scroll, en direcciones opuestas */
