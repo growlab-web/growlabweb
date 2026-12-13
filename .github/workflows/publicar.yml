@@ -47,8 +47,13 @@ jobs:
             echo "listo=si" >> "$GITHUB_OUTPUT"
           fi
 
+      # El servidor FTP a veces no responde a tiempo («Timeout (control socket)»): se espera hasta 2 minutos por la
+      # conexión y, si aun así falla, se reintenta dos veces más tras un minuto. Como sólo se suben los archivos que
+      # cambiaron, un reintento continúa donde quedó el anterior.
       - name: Subir a cPanel (sólo lo que cambió)
+        id: subir1
         if: steps.ftp.outputs.listo == 'si'
+        continue-on-error: true
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
           server: ${{ secrets.FTP_SERVER }}
@@ -57,3 +62,40 @@ jobs:
           protocol: ftps
           local-dir: ./dist/
           server-dir: ./
+          timeout: 120000
+
+      - name: Esperar antes de reintentar
+        if: steps.subir1.outcome == 'failure'
+        run: sleep 60
+
+      - name: Subir a cPanel (sólo lo que cambió) — reintento 1
+        id: subir2
+        if: steps.subir1.outcome == 'failure'
+        continue-on-error: true
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
+          local-dir: ./dist/
+          server-dir: ./
+          timeout: 120000
+
+      - name: Esperar antes de reintentar
+        if: steps.subir2.outcome == 'failure'
+        run: sleep 60
+
+      - name: Subir a cPanel (sólo lo que cambió) — reintento 2
+        id: subir3
+        if: steps.subir2.outcome == 'failure'
+        continue-on-error: false
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
+          local-dir: ./dist/
+          server-dir: ./
+          timeout: 120000
