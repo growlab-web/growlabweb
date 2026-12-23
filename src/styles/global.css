@@ -184,6 +184,13 @@ main:focus { outline: none; }
 .pf-plus.is-open .pf-plus__text, .pf-plus:hover .pf-plus__text, .pf-plus:focus-visible .pf-plus__text { max-width: 110px; opacity: 1; margin-right: 7px; }
 .pf-plus.is-open svg, .pf-plus:hover svg, .pf-plus:focus-visible svg { transform: rotate(90deg); }
 
+/* prueba «cinta curva»: botón nativo invisible sobre cada panel (foco y teclado) y arrastre en todo el contenedor */
+.pf-ribbon { touch-action: none; cursor: grab; }
+.pf-ribbon.pf-grabbing, .pf-ribbon.pf-grabbing .pf-hit { cursor: grabbing; }
+.pf-ribbon [data-pf-scroll] { touch-action: pan-y; }
+.pf-hit { position: absolute; left: 0; top: 0; padding: 0; border: 0; background: transparent; border-radius: 20px; cursor: pointer; touch-action: none; visibility: hidden; -webkit-tap-highlight-color: transparent; }
+.pf-hit:focus-visible { outline: 2px solid var(--color-secondary); outline-offset: 4px; }
+
 .pf-modes { font: 500 .62rem var(--font-ui); letter-spacing: .14em; text-transform: uppercase; color: #fff; display: flex; align-items: center; gap: .5rem; }
 .pf-modes button { background: none; border: 0; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer; opacity: .45; transition: opacity .2s; padding: 0; }
 .pf-modes button.is-on, .pf-modes button:hover { opacity: 1; }

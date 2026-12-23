@@ -1,11 +1,13 @@
 /**
- * Portafolio 3D (inspirado en jesperlandberg.com).
- *  - Carrusel de paneles curvados que pasan por delante de la cámara con perspectiva, sobre un suelo de partículas.
- *  - Rueda / arrastre / teclado, con inercia y "snap" al proyecto más cercano.
- *  - Etiqueta y botón "+" pegados a cada panel (proyectados desde 3D a pantalla).
- *  - Vista «Todos» (lista de nombres) y página de proyecto (panel blanco) con URL propia /portafolio/<slug>.
+ * Portafolio 3D — PRUEBA «cinta curva».
+ *  - Los proyectos forman una cinta continua e infinita que se desliza en horizontal sobre una superficie curva fija
+ *    (profundidad seno·gaussiana, peralte y bisagra comunes a todos los paneles): el scroll sólo cambia la posición x.
+ *  - Rueda / trackpad / arrastre con inercia y sin imán; clic en un vecino lo centra; flechas, Inicio y Enter.
+ *  - Nombre y flecha pintados dentro de la textura de cada panel (se deforman con él); botones nativos encima para
+ *    teclado y lectores de pantalla, colocados con la misma geometría deformada.
+ *  - Suelo: cuadrícula gris que se funde con el fondo. Vista «Todos» y página de proyecto sin cambios.
  */
-import { AdditiveBlending, BufferAttribute, BufferGeometry, CanvasTexture, Mesh, PerspectiveCamera, PlaneGeometry, Points, Raycaster, SRGBColorSpace, Scene, ShaderMaterial, TextureLoader, Vector2, Vector3, Vector4, VideoTexture, WebGLRenderer } from 'three';
+import { CanvasTexture, GridHelper, Mesh, PerspectiveCamera, PlaneGeometry, SRGBColorSpace, Scene, ShaderMaterial, TextureLoader, Vector2, Vector3, VideoTexture, WebGLRenderer } from 'three';
 import gsap from 'gsap';
 import { projectsFor } from '../data/projects.js';
 // idioma de la página: textos de los proyectos y direcciones (/portafolio/… o /en/portfolio/…)
@@ -19,221 +21,215 @@ import { isSoftwareGL } from './gpu.js';
 import { onResize } from './onResize.js';
 
 const N = projects.length;
-let CARD_W = 3.6, CARD_H = 2.25;                  // en móvil se cambian a un formato vertical (ver initPortfolio)
-let GAP = 0.2;
-// esfera imaginaria que empuja la hoja: radios al cuadrado en x e y, empuje máximo y caída hacia el fondo de la derecha
-let SPH = { rx2: 10, ry2: 5.4, amp: 1.15, back: 0.15 };
-const RC = 10;                       // radio del cilindro: los paneles forman una tira continua y curva
-const BEND_R = RC;                   // cada panel se curva con el mismo radio, así encajan sin huecos
-let SPACING = CARD_W + GAP;          // separación entre centros (sobre el arco)
-let DTH = SPACING / RC;              // ángulo entre un panel y el siguiente
+const IMG_ASPECT = 1.6;                 // portadas y vídeos: 1280 × 800
+const FOV = 53.4, CAM_Z = 41.18;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-const smoothstepJS = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const mod = (v, n) => ((v % n) + n) % n;
-// diferencia con signo más corta entre dos posiciones de la tira circular (-N/2 … N/2): el último proyecto queda junto al primero
+// diferencia con signo más corta entre dos posiciones de la cinta circular (-N/2 … N/2): el último proyecto queda junto al primero
 const wrapD = (v) => { const d = mod(v, N); return d > N / 2 ? d - N : d; };
 const $ = (s, r) => r.querySelector(s);
 const $$ = (s, r) => Array.from(r.querySelectorAll(s));
 
+// superficie curva común (la misma fórmula en el shader y aquí, para colocar los botones sobre los paneles)
+const SURF_GLSL = `
+  uniform float uHalfW, uD;
+  const float PI = 3.141592653589793;
+  float bankOf(float x){ float q = (x / uHalfW) * 1.15 - 0.2; float g = exp(-q * q);
+    float der = (PI * cos(PI * q) - 2.0 * q * sin(PI * q)) * g; return -0.16 * der / PI; }
+  vec3 surf(vec3 w){
+    float q = (w.x / uHalfW) * 1.15 - 0.2; float g = exp(-q * q);
+    float shape = sin(PI * q) * g;
+    float b = bankOf(w.x);
+    float y = w.y * cos(b) - w.z * sin(b);
+    float z = w.y * sin(b) + w.z * cos(b);
+    z += -uD * shape;
+    float s = clamp(w.x / uHalfW, -1.0, 1.0);
+    z += -0.12 * uHalfW * s * (1.5 - 0.5 * s * s);
+    return vec3(w.x, y, z);
+  }`;
+function surfJS(x, y, halfW, D, out) {
+  const q = (x / halfW) * 1.15 - 0.2, g = Math.exp(-q * q);
+  const shape = Math.sin(Math.PI * q) * g;
+  const der = (Math.PI * Math.cos(Math.PI * q) - 2 * q * Math.sin(Math.PI * q)) * g;
+  const b = (-0.16 * der) / Math.PI;
+  let z = y * Math.sin(b);
+  const yy = y * Math.cos(b);
+  z += -D * shape;
+  const s = clamp(x / halfW, -1, 1);
+  z += -0.12 * halfW * s * (1.5 - 0.5 * s * s);
+  return out.set(x, yy, z);
+}
+
 export async function initPortfolio(root) {
-  // móvil (< 700 px): paneles verticales, más grandes en pantalla
-  const PORTRAIT = false;   // los proyectos se ven con el mismo formato que en escritorio en todos los tamaños (la cámara se aleja en móvil)
-  if (PORTRAIT) { CARD_W = 2.4; CARD_H = 3.0; GAP = 0.75; SPACING = CARD_W + GAP;   // móvil: más aire entre proyectos
-                  DTH = SPACING / RC; SPH = { rx2: 4.6, ry2: 5.4, amp: 0.8, back: 0.1 }; }
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const canvas = $('[data-pf-canvas]', root);
   const labelsEl = $('[data-pf-labels]', root);
   const modal = $('[data-pf-modal]', root);
   const loaderEl = $('[data-pf-loader]', root);
+  canvas.style.pointerEvents = 'none';          // los toques los recibe el contenedor (arrastre) y los botones de cada panel
+  root.classList.add('pf-ribbon');
 
   /* ===================== Renderer y cámara ===================== */
   const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
   const SOFT = isSoftwareGL(renderer.getContext());                // sin aceleración gráfica: menos resolución y sin vídeos de portada
-  const PR = SOFT ? 1 : Math.min(window.devicePixelRatio || 1, 1.75);
+  const PR = SOFT ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
   renderer.setPixelRatio(PR);
-  renderer.setClearColor(0x000000, 0);
+  renderer.setClearColor(0x000000, 0);          // transparente: se ven los degradados del fondo de la página
   const scene = new Scene();
-  // el suelo y el polvo de partículas van en otro lienzo, detrás de la barra inferior (los proyectos quedan delante de todo)
+  // el suelo va en otro lienzo, detrás de la barra inferior (los proyectos quedan delante de todo)
   const bgCanvas = document.createElement('canvas');
   bgCanvas.className = 'pointer-events-none absolute inset-0 z-0 h-full w-full';
   bgCanvas.setAttribute('aria-hidden', 'true');
   canvas.before(bgCanvas);
-  const bgRenderer = new WebGLRenderer({ canvas: bgCanvas, antialias: false, alpha: true });
+  const bgRenderer = new WebGLRenderer({ canvas: bgCanvas, antialias: true, alpha: true });
   bgRenderer.setPixelRatio(PR);
   bgRenderer.setClearColor(0x000000, 0);
   const bgScene = new Scene();
-  const camera = new PerspectiveCamera(34, 1, 0.1, 80);
-  const cam = { baseZ: 8, offX: 0.3 };
+  const camera = new PerspectiveCamera(FOV, 1, 0.1, 2000);
+  camera.position.set(0, 0, CAM_Z);
+  camera.lookAt(0, 0, 0);
 
-  /* ===================== Fuentes (para dibujar las imágenes) ===================== */
+  /* ===================== Fuentes (para pintar los nombres) ===================== */
   try {
-    await Promise.all([document.fonts.load('800 40px "Syne"'), document.fonts.load('700 22px "Syne"'), document.fonts.load('500 14px "Google Sans Flex"')]);
+    await Promise.all([document.fonts.load('500 40px "Google Sans Flex"'), document.fonts.ready]);
   } catch (e) { /* se usa la fuente de reserva */ }
 
+  /* ===================== Medidas (dependen de la pantalla) ===================== */
+  const G = { halfH: 1, halfW: 1, wpp: 0.01, cardW: 1, cardH: 1, gap: 0.1, step: 1, total: 1, D: 1 };
+  let width = 1, height = 1;
+
   /* ===================== Paneles (proyectos) ===================== */
-  const cardVert = `
-    uniform float uBend, uTime, uHover, uFlag, uPhase, uLean; uniform vec2 uMouseUV; uniform vec4 uSph; uniform float uCy;
-    varying vec2 vUv; varying float vShade;
+  const cardVert = `${SURF_GLSL}
+    varying vec2 vUv; varying vec2 vFlat; varying float vZ;
     void main(){
-      vUv = uv; vec3 p = position;
-      float slope = 0.0;
-      // curva del cilindro
-      float a = p.x / uBend;
-      p.x = uBend * sin(a);
-      p.z += uBend * (1.0 - cos(a));
-      // UNA SOLA HOJA sobre una esfera imaginaria fija en el centro de la pantalla.
-      // Perfil suave (pendiente cero en el borde): la tela sigue la esfera sin quiebres ni cruces entre paneles.
-      vec4 wp = modelMatrix * vec4(p, 1.0);
-      float xl = wp.x - uLean;
-      float yl = wp.y + 0.1 - uCy;
-      float h = clamp(1.0 - (xl * xl) / uSph.x - (yl * yl) / uSph.y, 0.0, 1.0);
-      float cap = h * h * (3.0 - 2.0 * h);                                // smoothstep: 0 en el borde, 1 en el centro
-      float amp = uSph.z + uFlag * 0.5;
-      float back = uSph.w * clamp(xl, -3.0, 6.5);                        // la derecha cae al fondo de forma continua
-      wp.z += amp * cap - back;
-      vShade = (-2.0 * xl / uSph.x) * amp * 6.0 * h * (1.0 - h) * 0.35;
-      gl_Position = projectionMatrix * viewMatrix * wp;
+      vUv = uv;
+      vec4 w = modelMatrix * vec4(position, 1.0);
+      vFlat = w.xy;
+      vec3 p = surf(w.xyz);
+      vZ = p.z;
+      gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
     }`;
-  const cardFrag = `
-    uniform sampler2D uMap; uniform float uBright, uOpacity, uHover; uniform vec2 uSize; varying vec2 vUv; varying float vShade;
+  const cardFrag = `${SURF_GLSL}
+    uniform sampler2D uMap, uLabel; uniform float uOpacity, uRadius, uDim; uniform vec2 uSize, uCover;
+    varying vec2 vUv; varying vec2 vFlat; varying float vZ;
     float sdBox(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return length(max(q,0.0)) + min(max(q.x,q.y),0.0) - r; }
     void main(){
       vec2 p = (vUv - 0.5) * uSize;
-      float d = sdBox(p, uSize * 0.5, 0.14);
-      float mask = 1.0 - smoothstep(-0.012, 0.012, d);
-      vec2 uv = (vUv - 0.5) * (1.0 - uHover * 0.04) + 0.5;     // zoom suave al pasar el ratón
-      vec3 c = texture2D(uMap, uv).rgb * uBright;
-      c *= 1.0 + clamp(vShade, -1.0, 1.0) * 0.15;                  // luz y sombra de los pliegues de la onda
-      c = mix(c, c * 0.3, smoothstep(0.32, 0.0, vUv.y) * 0.6);   // sombra inferior para la etiqueta
-      c += smoothstep(-0.06, 0.0, d) * 0.1;                       // borde claro
+      float d = sdBox(p, uSize * 0.5, uRadius);
+      float aa = fwidth(d);
+      float mask = 1.0 - smoothstep(-aa, aa, d);
+      vec3 c = texture2D(uMap, (vUv - 0.5) * uCover + 0.5).rgb;
+      c = mix(c, c * 0.35, smoothstep(0.34, 0.0, vUv.y) * 0.5);           // degradado inferior para leer el nombre
+      vec4 lab = texture2D(uLabel, vUv);
+      c = mix(c, lab.rgb, lab.a);                                          // nombre y flecha, pintados en la propia cara
+      // pendiente analítica de la superficie (sin facetas de la malla)
+      float x = vFlat.x;
+      float q = (x / uHalfW) * 1.15 - 0.2; float g = exp(-q * q);
+      float der = (PI * cos(PI * q) - 2.0 * q * sin(PI * q)) * g;
+      float s = x / uHalfW;
+      float dHinge = abs(s) < 1.0 ? -0.12 * (1.5 - 1.5 * s * s) : 0.0;
+      float dzdx = -uD * der * (1.15 / uHalfW) + dHinge;
+      float b = bankOf(x);
+      vec3 n = normalize(vec3(-dzdx, -tan(b), 1.0));
+      vec3 L = normalize(vec3(-0.4, 0.5, 1.0));
+      float diff = max(dot(n, L), 0.0);
+      c *= 0.88 + 0.12 * diff;
+      vec3 H = normalize(L + vec3(0.0, 0.0, 1.0));
+      c += pow(max(dot(n, H), 0.0), 48.0) * 0.35;
+      // profundidad: lo que se aleja se oscurece hacia carbón
+      float depth = clamp(-vZ / (uD * 1.5), 0.0, 1.0);
+      c = mix(c, vec3(0.059), depth * 0.8);
+      c *= 1.0 - uDim * 0.65;
       gl_FragColor = vec4(c, mask * uOpacity);
     }`;
-  const geo = new PlaneGeometry(CARD_W, CARD_H, 56, 28);
   const maxAniso = renderer.capabilities.getMaxAnisotropy();
+  let geo = new PlaneGeometry(1, 1, 64, 40);
+
+  // nombre (abajo a la izquierda) y flecha (esquina inferior derecha) en un lienzo transparente del tamaño del panel
+  function paintLabel(c, p) {
+    const pxW = G.cardW / G.wpp, k = Math.min(2, 1600 / pxW);         // k: píxeles del lienzo por píxel de pantalla
+    c.width = Math.round(pxW * k); c.height = Math.round((G.cardH / G.wpp) * k);
+    const g = c.getContext('2d');
+    g.clearRect(0, 0, c.width, c.height);
+    const m = 24 * k;
+    g.fillStyle = '#fff'; g.textBaseline = 'alphabetic';
+    g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = 10 * k;
+    g.font = `500 ${Math.round(17 * k)}px "Google Sans Flex", system-ui, sans-serif`;
+    g.fillText(p.name, m, c.height - m);
+    g.shadowBlur = 0;
+    const r = 15 * k, cx = c.width - m - r, cy = c.height - m - r * 0.35;
+    g.fillStyle = '#000'; g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#fff'; g.lineWidth = 1.8 * k; g.lineCap = 'round'; g.lineJoin = 'round';
+    const a = r * 0.36;
+    g.beginPath(); g.moveTo(cx - a, cy + a); g.lineTo(cx + a, cy - a); g.moveTo(cx - a * 0.55, cy - a); g.lineTo(cx + a, cy - a); g.lineTo(cx + a, cy + a * 0.55); g.stroke();
+  }
+
   const cards = projects.map((p, i) => {
-    // imagen dibujada por código: sólo si el proyecto no tiene portada o si ésta no llega a cargar.
-    // Dibujarla para todos de entrada bloqueaba la página medio segundo al abrir el portafolio, y se sustituía enseguida.
-    const drawn = () => new CanvasTexture(PORTRAIT ? makeArt(p, 'cover', 960, 1200) : makeArt(p, 'cover', 1280, 800));
+    // imagen dibujada por código: sólo si el proyecto no tiene portada o si ésta no llega a cargar
+    const drawn = () => new CanvasTexture(makeArt(p, 'cover', 1280, 800));
     const flat = () => {                                             // provisional mientras carga la portada: un color liso del proyecto
       const c = document.createElement('canvas'); c.width = c.height = 4;
       const g = c.getContext('2d'); g.fillStyle = (p.palette && p.palette.bg) || '#10131c'; g.fillRect(0, 0, 4, 4);
       return new CanvasTexture(c);
     };
-    let videoOn = false;                                             // true cuando la portada ya es el vídeo (la imagen no debe pisarlo)
+    let videoOn = false;
     const tex = p.cover ? flat() : drawn();
     tex.anisotropy = maxAniso;
     if (p.cover) {
       new TextureLoader().load(p.cover, (img) => {
         img.anisotropy = maxAniso;
-        if (PORTRAIT) { img.repeat.set(CARD_W / CARD_H / (img.image.width / img.image.height), 1); img.offset.set((1 - img.repeat.x) / 2, 0); }   // recorte centrado
-        // las capturas de webs reales (proyectos con `url`) se muestran con sus tonos tal cual, igual que las portadas en vídeo;
-        // las maquetas de ejemplo conservan la conversión de color con la que se diseñaron, que las oscurece
         if (!p.coverVideo && !p.url) img.colorSpace = SRGBColorSpace || img.colorSpace;
         if (!videoOn) mat.uniforms.uMap.value = img;
       }, undefined, () => { const t = drawn(); t.anisotropy = maxAniso; mat.uniforms.uMap.value = t; });
     }
-    // portada en vídeo (p. ej. el hero animado de la web): arranca con la imagen fija y pasa al vídeo en cuanto puede reproducirse
+    // portada en vídeo: arranca con la imagen fija y pasa al vídeo en cuanto puede reproducirse
     let coverVideo = null;
     if (p.coverVideo && !SOFT) {
       const video = coverVideo = document.createElement('video');
-      video.muted = true; video.loop = true; video.playsInline = true; video.preload = i === 0 ? 'auto' : 'none';   // el del panel que se ve al entrar se descarga desde el inicio; los demás, cuando les toca reproducirse
+      video.muted = true; video.loop = true; video.playsInline = true; video.preload = i === 0 ? 'auto' : 'none';
       video.setAttribute('muted', ''); video.setAttribute('playsinline', '');
-      // el vídeo sustituye a la imagen la primera vez que está reproduciéndose de verdad; arrancarlo y pararlo es cosa del
-      // bucle de dibujo (sólo corre cerca del centro del carrusel), así que aquí no se llama a play()
       video.addEventListener('playing', () => {
         const vt = new VideoTexture(video);
         vt.anisotropy = maxAniso;
-        if (PORTRAIT) { vt.repeat.set(CARD_W / CARD_H / (video.videoWidth / video.videoHeight), 1); vt.offset.set((1 - vt.repeat.x) / 2, 0); }   // mismo recorte centrado que las imágenes
         videoOn = true; mat.uniforms.uMap.value = vt;
       }, { once: true });
       video.src = p.coverVideo;
     }
+    const labelCanvas = document.createElement('canvas');
+    const labelTex = new CanvasTexture(labelCanvas);
+    labelTex.anisotropy = maxAniso;
     const mat = new ShaderMaterial({
-      transparent: true, depthWrite: false, vertexShader: cardVert, fragmentShader: cardFrag,
-      uniforms: { uMap: { value: tex }, uBend: { value: BEND_R }, uBright: { value: 1 }, uOpacity: { value: 1 }, uHover: { value: 0 }, uSize: { value: new Vector2(CARD_W, CARD_H) }, uTime: { value: 0 }, uFlag: { value: 0 }, uPhase: { value: 0 }, uLean: { value: 0 }, uSph: { value: new Vector4(SPH.rx2, SPH.ry2, SPH.amp, SPH.back) }, uCy: { value: 0 }, uMouseUV: { value: new Vector2(0.5, 0.5) } },
+      transparent: true, vertexShader: cardVert, fragmentShader: cardFrag,
+      uniforms: { uMap: { value: tex }, uLabel: { value: labelTex }, uOpacity: { value: 0 }, uDim: { value: 0 }, uRadius: { value: 0.3 }, uSize: { value: new Vector2(1, 1) }, uCover: { value: new Vector2(1, 1) }, uHalfW: { value: 1 }, uD: { value: 1 } },
     });
     const mesh = new Mesh(geo, mat);
-    mesh.userData.i = i;
+    mesh.frustumCulled = false;
     scene.add(mesh);
-    return { mesh, mat, hover: 0, p, muv: new Vector2(0.5, 0.5), video: coverVideo };
+    // botón nativo encima del panel: foco, teclado y lectores de pantalla (el nombre visible va pintado en la textura)
+    const hit = document.createElement('button');
+    hit.type = 'button'; hit.id = `portafolio-ver-${p.slug}`; hit.className = 'gtm-boton pf-hit'; hit.dataset.i = i; hit.tabIndex = -1;
+    hit.setAttribute('aria-label', `${p.name} — ${p.category}`);
+    labelsEl.append(hit);
+    return { mesh, mat, p, video: coverVideo, labelCanvas, labelTex, hit, x: 0 };
   });
 
-  /* ===================== Partículas: suelo en perspectiva + polvo ===================== */
-  const noiseless = `uniform float uTime, uOffset, uPR;`;
-  const SP = 0.55, NX = 61, NZ = 52;
-  const xz = new Float32Array(NX * NZ * 2);
-  for (let a = 0, k = 0; a < NX; a++) for (let b = 0; b < NZ; b++, k += 2) { xz[k] = (a - NX / 2) * SP; xz[k + 1] = 6 - b * SP; }
-  const floorGeo = new BufferGeometry();
-  floorGeo.setAttribute('position', new BufferAttribute(new Float32Array(NX * NZ * 3), 3));
-  floorGeo.setAttribute('aXZ', new BufferAttribute(xz, 2));
-  const floorMat = new ShaderMaterial({
-    transparent: true, depthWrite: false, blending: AdditiveBlending,
-    uniforms: { uTime: { value: 0 }, uOffset: { value: 0 }, uPR: { value: PR }, uFade: { value: 1 } },
-    vertexShader: `${noiseless}
-      attribute vec2 aXZ; varying float vA; varying vec3 vC;
-      void main(){
-        float sp = ${SP.toFixed(2)};
-        float x = aXZ.x - mod(uOffset, sp); float z = aXZ.y;
-        float y = -1.5 + sin((x + uOffset) * 0.55 + uTime * 0.5) * 0.07 + cos(z * 0.45 - uTime * 0.35) * 0.07;
-        vec4 mv = modelViewMatrix * vec4(x, y, z, 1.0);
-        gl_Position = projectionMatrix * mv;
-        gl_PointSize = clamp(uPR * 34.0 / max(-mv.z, 1.0), 1.8 * uPR, 9.0 * uPR);
-        float depthFade = smoothstep(30.0, 7.0, -mv.z);
-        vA = depthFade * (0.55 + 0.6 * smoothstep(12.0, 0.0, abs(x - 0.7)));
-        vC = vec3(0.22, 0.435, 0.87);
-      }`,
-    fragmentShader: `uniform float uFade; varying float vA; varying vec3 vC;
-      void main(){ float d = length(gl_PointCoord - 0.5); float a = smoothstep(0.5, 0.1, d); gl_FragColor = vec4(vC, a * vA * uFade); }`,
+  /* ===================== Suelo: cuadrícula que se funde con el fondo ===================== */
+  const grid = new GridHelper(640, 80);
+  grid.material.dispose();
+  grid.material = new ShaderMaterial({
+    transparent: true, depthWrite: false,
+    uniforms: { uFade: { value: 1 } },
+    vertexShader: `varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+    fragmentShader: `uniform float uFade; varying vec3 vW;
+      void main(){ float d = length(vW.xz - vec2(0.0, ${CAM_Z.toFixed(2)}));
+        float a = smoothstep(300.0, 40.0, d) * smoothstep(320.0, 120.0, abs(vW.x)) * 0.5;
+        gl_FragColor = vec4(vec3(0.27), a * uFade); }`,
   });
-  const floor = new Points(floorGeo, floorMat);
-  floor.frustumCulled = false;
-  bgScene.add(floor);
-
-  const DUST = 700, dpos = new Float32Array(DUST * 3), dseed = new Float32Array(DUST);
-  for (let i = 0; i < DUST; i++) { dpos[i * 3] = (Math.random() - 0.5) * 26; dpos[i * 3 + 1] = -1.4 + Math.random() * 6.5; dpos[i * 3 + 2] = 5 - Math.random() * 22; dseed[i] = Math.random(); }
-  const dustGeo = new BufferGeometry();
-  dustGeo.setAttribute('position', new BufferAttribute(dpos, 3));
-  dustGeo.setAttribute('aSeed', new BufferAttribute(dseed, 1));
-  const dustMat = new ShaderMaterial({
-    transparent: true, depthWrite: false, blending: AdditiveBlending,
-    uniforms: { uTime: { value: 0 }, uPR: { value: PR }, uOffset: { value: 0 } },
-    vertexShader: `uniform float uTime, uPR, uOffset; attribute float aSeed; varying float vA; varying float vS;
-      void main(){
-        vec3 p = position;
-        p.y += mod(uTime * (0.05 + aSeed * 0.1) + aSeed * 8.0, 6.5) - 1.0 - (position.y + 1.4);
-        p.x += sin(uTime * 0.25 + aSeed * 20.0) * 0.4 - mod(uOffset * 0.35, 26.0);
-        p.x = mod(p.x + 13.0, 26.0) - 13.0;
-        vec4 mv = modelViewMatrix * vec4(p, 1.0);
-        gl_Position = projectionMatrix * mv;
-        gl_PointSize = clamp(uPR * (2.0 + aSeed * 3.5) * (7.0 / max(-mv.z, 1.0)), 1.0, 8.0 * uPR);
-        vA = smoothstep(26.0, 6.0, -mv.z) * (0.35 + 0.65 * (0.5 + 0.5 * sin(uTime * 1.2 + aSeed * 30.0)));
-        vS = aSeed;
-      }`,
-    fragmentShader: `varying float vA; varying float vS;
-      void main(){ float d = length(gl_PointCoord - 0.5); float a = smoothstep(0.5, 0.05, d);
-        vec3 c = mix(vec3(0.5, 0.7, 1.0), vec3(0.75, 0.95, 0.55), step(0.82, vS)); gl_FragColor = vec4(c, a * vA * 0.8); }`,
-  });
-  const dust = new Points(dustGeo, dustMat);
-  dust.frustumCulled = false;
-  bgScene.add(dust);
-
-  /* ===================== Etiquetas y botón "+" (HTML pegado a cada panel) ===================== */
-  const COARSE = window.matchMedia('(pointer: coarse)').matches;
-  const tags = projects.map((p, i) => {
-    const label = document.createElement('button');
-    label.type = 'button'; label.id = `portafolio-nombre-${p.slug}`; label.className = 'gtm-boton pf-label'; label.textContent = p.name; label.dataset.i = i; label.tabIndex = -1;
-    const plus = document.createElement('button');
-    plus.type = 'button'; plus.id = `portafolio-ver-${p.slug}`; plus.className = 'gtm-boton pf-plus'; plus.setAttribute('aria-label', `${EN ? 'View project' : 'Ver proyecto'} ${p.name}`); plus.dataset.i = i;
-    // el «+» se abre en una pastilla «Ver proyecto» al acercar el cursor al proyecto (clase is-open, la pone el bucle de dibujo)
-    plus.innerHTML = `<span class="pf-plus__text">${EN ? 'View project' : 'Ver proyecto'}</span><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>`;
-    labelsEl.append(label, plus);
-    return { label, plus };
-  });
+  bgScene.add(grid);
 
   /* ===================== Estado ===================== */
-  const S = { sx: 0, sy: 0, flag: 0, flagV: 0, phase: 0, dir: 1, lean: 0, vel: 0, pos: 0, target: 0, intro: reduce ? 1 : 0, mode: 1, dim: 0, lastInput: 0, dragging: false, moved: 0, open: null, started: false, mx: 0, my: 0, hover: -1 };
-  const introCard = projects.map(() => 0);
-  let width = 1, height = 1;
+  // pos/target: en «proyectos» (1 = un panel más a la derecha); sin imán: queda donde lo deja el gesto
+  const S = { pos: 0, target: 0, intro: reduce ? 1 : 0, mode: 1, dim: 0, open: null, started: false, sel: 0 };
 
   function resize() {
     width = root.clientWidth; height = root.clientHeight;
@@ -241,51 +237,86 @@ export async function initPortfolio(root) {
     bgRenderer.setSize(width, height, false);
     const aspect = width / height;
     camera.aspect = aspect; camera.updateProjectionMatrix();
-    // móvil vertical: la cámara se coloca para que el proyecto central ocupe ~86 % del ancho y los vecinos queden casi fuera
-    cam.baseZ = aspect >= 1.25 ? 8 : aspect >= 0.8 ? 8 + (1.25 - aspect) * 9 : (CARD_W / 0.86) / (2 * Math.tan((camera.fov * Math.PI) / 360) * aspect);
-    cam.offX = aspect >= 1.25 ? 0.3 : 0;
+    G.halfH = Math.tan((FOV * Math.PI) / 360) * CAM_Z;
+    G.halfW = G.halfH * aspect;
+    G.wpp = (2 * G.halfH) / height;                                   // unidades de mundo por píxel de pantalla
+    G.cardH = 0.52 * 2 * G.halfH;
+    G.cardW = Math.min(G.cardH * IMG_ASPECT, 2 * G.halfW * 0.88);      // en pantallas estrechas, como mucho el 88 % del ancho
+    G.gap = 20 * G.wpp;
+    G.step = G.cardW + G.gap;
+    G.total = N * G.step;
+    G.D = G.halfW * 0.2;
+    grid.position.y = -G.cardH / 2 - G.halfH * 0.28;
+    geo.dispose();
+    geo = new PlaneGeometry(G.cardW, G.cardH, 64, 40);
+    const ca = G.cardW / G.cardH;
+    cards.forEach((c) => {
+      c.mesh.geometry = geo;
+      const u = c.mat.uniforms;
+      u.uSize.value.set(G.cardW, G.cardH);
+      u.uRadius.value = 20 * G.wpp;
+      u.uHalfW.value = G.halfW; u.uD.value = G.D;
+      // recorte tipo «cover» conservando la proporción de la imagen
+      if (ca < IMG_ASPECT) u.uCover.value.set(ca / IMG_ASPECT, 1); else u.uCover.value.set(1, IMG_ASPECT / ca);
+      paintLabel(c.labelCanvas, c.p); c.labelTex.needsUpdate = true;
+    });
   }
-  onResize(root, resize);      // también al abrir un panel lateral del navegador (ver onResize.js)
+  onResize(root, resize);
   resize();
 
   /* ===================== Entrada: rueda, arrastre, teclado ===================== */
-  const touch = (dv) => { S.target += dv; S.lastInput = performance.now(); };
   const canNav = () => !S.open && S.mode > 0.5;
+  const toCards = (px) => (px * G.wpp) / G.step;                       // píxeles de pantalla → proyectos
   window.addEventListener('wheel', (e) => {
-    if (!canNav()) return;
-    const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-    touch(d * 0.0021);
+    if (!canNav() || e.ctrlKey) return;                                 // Ctrl/pellizco: zoom del navegador, intacto
+    let d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    if (e.deltaMode === 1) d *= 16; else if (e.deltaMode === 2) d *= height;
+    S.target += toCards(d * 0.8);
   }, { passive: true });
-  let dragX = 0;
-  canvas.addEventListener('pointerdown', (e) => { if (!canNav()) return; S.dragging = true; S.moved = 0; dragX = e.clientX; canvas.setPointerCapture(e.pointerId); canvas.classList.add('pf-grabbing'); });
-  canvas.addEventListener('pointermove', (e) => {
-    S.touchOnly = e.pointerType === 'touch';
-    S.mx = (e.clientX / width) * 2 - 1; S.my = -((e.clientY / height) * 2 - 1);
-    S.px = e.clientX; S.py = e.clientY;
-    if (!S.dragging) return;
-    const dx = e.clientX - dragX; dragX = e.clientX; S.moved += Math.abs(dx);
-    touch(-dx / (width * 0.27));
+
+  // arrastre: la captura del puntero espera a que se mueva más de 6 px, así un clic normal sigue siendo un clic
+  const P = { id: null, x0: 0, y0: 0, x: 0, y: 0, drag: false, last: 0, lastT: 0, justDragged: false };
+  const ignoreDown = (t) => t.closest('[data-pf-ui] a, [data-pf-ui] button, [data-pf-full] a, [data-pf-modal]');
+  root.addEventListener('pointerdown', (e) => {
+    if (!canNav() || e.button > 0 || ignoreDown(e.target)) return;
+    P.id = e.pointerId; P.x0 = P.x = e.clientX; P.y0 = P.y = e.clientY; P.drag = false; P.justDragged = false;
+  });
+  root.addEventListener('pointermove', (e) => {
+    if (P.id !== e.pointerId) return;
+    if (!P.drag) {
+      if (Math.hypot(e.clientX - P.x0, e.clientY - P.y0) <= 6) return;
+      P.drag = true; root.classList.add('pf-grabbing');
+      try { root.setPointerCapture(e.pointerId); } catch (err) { /* sin captura */ }
+    }
+    const dx = e.clientX - P.x, dy = e.clientY - P.y;
+    P.x = e.clientX; P.y = e.clientY;
+    const d = Math.abs(dx) >= Math.abs(dy) ? dx : dy;                  // gesto horizontal o vertical, el que domine
+    S.target -= toCards(d);
+    P.last = d; P.lastT = performance.now();
   });
   const endDrag = (e) => {
-    if (!S.dragging) return;
-    S.dragging = false; canvas.classList.remove('pf-grabbing');
-    if (S.moved < 6 && S.hover >= 0) {
-      const off = wrapD(S.hover - S.pos);
-      if (Math.abs(off) < 0.5) openProject(projects[S.hover].slug);
-      else { S.target = Math.round(S.pos + off); S.lastInput = performance.now(); }
+    if (P.id !== e.pointerId) return;
+    if (P.drag) {
+      if (performance.now() - P.lastT < 100) S.target -= toCards(P.last * 6);   // lanzamiento
+      P.justDragged = true;
+      root.classList.remove('pf-grabbing');
     }
+    P.id = null; P.drag = false;
   };
-  canvas.addEventListener('pointerup', endDrag);
-  canvas.addEventListener('pointercancel', endDrag);
-  canvas.addEventListener('pointerleave', () => { S.hover = -1; });
-  // la barra de abajo (Destacados/Todos y el botón) queda DEBAJO de los proyectos: un toque que no cae en un proyecto se le pasa a ella
-  canvas.addEventListener('click', (e) => {
-    if (canNav() && (S.moved >= 6 || S.hover >= 0)) return;
-    canvas.style.pointerEvents = 'none';
-    const el = document.elementFromPoint(e.clientX, e.clientY);
-    canvas.style.pointerEvents = '';
-    const t = el && el.closest('[data-pf-ui] a, [data-pf-ui] button');
-    if (t) t.click();
+  root.addEventListener('pointerup', endDrag);
+  root.addEventListener('pointercancel', endDrag);
+  // el clic sintético que llega al soltar un arrastre se ignora; los de teclado (detail 0) nunca
+  root.addEventListener('click', (e) => {
+    if (P.justDragged && e.detail !== 0) { e.stopPropagation(); e.preventDefault(); }
+    P.justDragged = false;
+  }, true);
+
+  const center = (i) => { S.target = Math.round(S.pos + wrapD(i - S.pos)); };
+  const focusSel = () => { if (labelsEl.contains(document.activeElement)) cards[S.sel].hit.focus({ preventScroll: true }); };
+  labelsEl.addEventListener('click', (e) => {
+    const b = e.target.closest('.pf-hit'); if (!b) return;
+    const i = Number(b.dataset.i);
+    if (Math.abs(wrapD(i - S.pos)) < 0.5) openProject(projects[i].slug); else center(i);
   });
 
   window.addEventListener('keydown', (e) => {
@@ -295,132 +326,86 @@ export async function initPortfolio(root) {
       else if (e.key === 'ArrowLeft') stepProject(-1);
       return;
     }
+    if (e.key === 'Escape' && window.parent !== window) { try { window.parent.postMessage({ type: 'preview-close' }, location.origin); } catch (err) { /* sin marco */ } return; }
     if (S.mode < 0.5) return;
-    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { S.target = Math.round(S.target) + 1; S.lastInput = performance.now(); }
-    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { S.target = Math.round(S.target) - 1; S.lastInput = performance.now(); }
-    else if (e.key === 'Enter') openProject(projects[mod(Math.round(S.pos), N)].slug);
+    const k = e.key;
+    if (k === 'ArrowRight' || k === 'ArrowDown') { e.preventDefault(); S.target = Math.round(S.target) + 1; }
+    else if (k === 'ArrowLeft' || k === 'ArrowUp') { e.preventDefault(); S.target = Math.round(S.target) - 1; }
+    else if (k === 'Home') { e.preventDefault(); center(0); }
+    else if (k === 'Enter' && !(e.target instanceof HTMLButtonElement || e.target instanceof HTMLAnchorElement)) openProject(projects[mod(Math.round(S.pos), N)].slug);
+    else return;
+    if (k !== 'Enter') { S.sel = mod(Math.round(S.target), N); updateTabs(); requestAnimationFrame(focusSel); }
   });
-
-  labelsEl.addEventListener('click', (e) => {
-    const b = e.target.closest('button'); if (!b) return;
-    const i = Number(b.dataset.i);
-    const off = wrapD(i - S.pos);
-    if (Math.abs(off) < 0.6) openProject(projects[i].slug); else { S.target = Math.round(S.pos + off); S.lastInput = performance.now(); }
-  });
+  function updateTabs() { cards.forEach((c, i) => { c.hit.tabIndex = i === S.sel ? 0 : -1; }); }
+  updateTabs();
 
   /* ===================== Bucle de render ===================== */
-  const raycaster = new Raycaster();
-  const ndc = new Vector2();
   const v3 = new Vector3();
-  let last = performance.now(), time = 0, running = true;
+  let last = performance.now(), running = true, wasRunning = true;
+
+  // caja en pantalla del panel deformado (muestras de sus cuatro bordes): ahí va su botón
+  function placeHit(c, vis) {
+    const el = c.hit;
+    if (vis < 0.05) { el.style.visibility = 'hidden'; return; }
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const w2 = G.cardW / 2, h2 = G.cardH / 2;
+    for (let k = 0; k <= 8; k++) {
+      const t = k / 8;
+      for (const [fx, fy] of [[c.x - w2 + t * G.cardW, -h2], [c.x - w2 + t * G.cardW, h2], [c.x - w2, -h2 + t * G.cardH], [c.x + w2, -h2 + t * G.cardH]]) {
+        surfJS(fx, fy, G.halfW, G.D, v3).project(camera);
+        const sx = (v3.x * 0.5 + 0.5) * width, sy = (-v3.y * 0.5 + 0.5) * height;
+        x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy);
+      }
+    }
+    if (x1 < 0 || x0 > width) { el.style.visibility = 'hidden'; return; }
+    el.style.visibility = 'visible';
+    el.style.transform = `translate(${x0.toFixed(1)}px, ${y0.toFixed(1)}px)`;
+    el.style.width = `${(x1 - x0).toFixed(1)}px`; el.style.height = `${(y1 - y0).toFixed(1)}px`;
+    el.style.zIndex = String(100 - Math.round(Math.abs(c.x) / G.step * 10));
+    el.style.pointerEvents = vis > 0.5 ? 'auto' : 'none';
+  }
 
   function frame(now) {
     requestAnimationFrame(frame);
-    if (!running) return;
-    const dt = Math.min((now - last) / 1000, 0.05); last = now; time += dt;
+    running = !document.hidden && inView;
+    if (!running) { wasRunning = false; return; }
+    if (!wasRunning) { last = now; wasRunning = true; }                // al volver no hay salto: el tiempo parado no cuenta
+    const dt = Math.min((now - last) / 1000, 0.05); last = now;
 
-    // inercia + imán al proyecto más cercano cuando no hay entrada
-    if (!S.dragging && !S.open && now - S.lastInput > 150) S.target = Math.round(S.target);
-    const prevPos = S.pos;
-    S.pos += (S.target - S.pos) * Math.min(1, dt * 6.5);
-    S.vel += ((S.pos - prevPos) / Math.max(dt, 0.001) - S.vel) * Math.min(1, dt * 9);   // cartas/segundo, suavizada
+    if (reduce) S.pos = S.target;
+    else S.pos += (S.target - S.pos) * (1 - Math.exp(-7 * dt));
+    const sel = mod(Math.round(S.pos), N);
+    if (sel !== S.sel) { const hadFocus = labelsEl.contains(document.activeElement); S.sel = sel; updateTabs(); if (hadFocus) focusSel(); }
 
-    // cámara con ligero paralaje
-    // amplitud de la bandera: muelle subamortiguado hacia la velocidad del scroll (impulso + rebote)
-    const flagTarget = clamp(Math.abs(S.vel) * 0.55, 0, 1.7) * (S.open ? 0 : 1);
-    S.flagV += (62 * (flagTarget - S.flag) - 7.5 * S.flagV) * dt;
-    S.flag += S.flagV * dt;
-    if (Math.abs(S.vel) > 0.05) S.dir += (Math.sign(S.vel) - S.dir) * Math.min(1, dt * 6);   // la onda viaja hacia donde vas
-    S.phase += dt * (3.4 + Math.abs(S.vel) * 2.4) * S.dir;
-    S.lean += (S.dir * clamp(Math.abs(S.vel), 0, 2) * 0.55 - S.lean) * Math.min(1, dt * 6);
-
-    // esfera invisible: sigue al puntero con retraso; sin puntero (móvil) queda en el centro
-    const tx = S.px != null && !S.touchOnly ? S.mx * 3.6 : 0, ty = S.px != null && !S.touchOnly ? S.my * 1.5 : 0;
-    S.sx += (tx - S.sx) * Math.min(1, dt * 5.5); S.sy += (ty - S.sy) * Math.min(1, dt * 5.5);
-
-    const camZ = cam.baseZ + S.dim * 0.9;
-    camera.position.set(cam.offX - 0.8 + S.mx * 0.35, 0.55 + S.my * 0.18, camZ);
-    camera.lookAt(cam.offX, -0.08, 0);
-
-    // hover
-    ndc.set(S.mx, S.my);
-    raycaster.setFromCamera(ndc, camera);
-    const visible = cards.filter((c) => c.mesh.visible).map((c) => c.mesh);
-    const hit = !S.open && S.mode > 0.5 && S.px != null ? raycaster.intersectObjects(visible)[0] : null;
-    S.hover = hit ? hit.object.userData.i : -1;
-    if (hit && hit.uv) cards[S.hover].muv.lerp(hit.uv, Math.min(1, dt * 12));
-    canvas.style.cursor = S.dragging ? 'grabbing' : S.hover >= 0 ? 'pointer' : 'grab';
-
+    const cur = S.pos * G.step;
     cards.forEach((c, i) => {
-      const d = wrapD(i - S.pos), ad = Math.abs(d), focus = Math.max(0, 1 - ad);   // distancia con signo por el camino más corto
-      // entrada escalonada desde el panel central hacia fuera
-      const t = reduce ? 1 : clamp(S.intro * 2.2 - Math.abs(wrapD(i - S.target)) * 0.22, 0, 1);
-      const e = 1 - Math.pow(1 - t, 3);
-      introCard[i] = e;
-      c.hover += ((S.hover === i ? 1 : 0) - c.hover) * Math.min(1, dt * 8);
-
+      // posición plana en la cinta infinita, en [-total/2, total/2)
+      c.x = mod(i * G.step - cur + G.total / 2, G.total) - G.total / 2;
       const m = c.mesh;
-      m.visible = ad < 3.4 && e > 0.001 && S.mode > 0.01;
-      // las portadas en vídeo sólo corren cerca del centro y con el carrusel a la vista: con varias a la vez, el resto descansa
-      // (cada vídeo pesa unos 3 MB y no se pide al servidor hasta ese momento)
+      m.position.set(c.x, 0, 0);
+      const onScreen = Math.abs(c.x) < G.halfW + G.cardW * 0.6;
+      // aparición escalonada desde el centro (sólo opacidad: sin saltos ni movimientos verticales)
+      const t = reduce ? 1 : clamp(S.intro * 2.2 - Math.abs(c.x / G.step) * 0.22, 0, 1);
+      const e = 1 - Math.pow(1 - t, 3);
+      const op = e * S.mode;
+      m.visible = onScreen && op > 0.001;
+      c.mat.uniforms.uOpacity.value = op;
+      c.mat.uniforms.uDim.value = S.dim;
       if (c.video) {
-        const play = ad < 1.6 && m.visible && !S.open && !document.hidden;
+        const play = onScreen && op > 0.01 && !S.open;
         if (play && c.video.paused && !c.asked) { c.asked = true; c.video.play().catch(() => { c.asked = false; }); }
         else if (!play) { c.asked = false; if (!c.video.paused) c.video.pause(); }
       }
-      if (!m.visible) { tags[i].label.style.opacity = 0; tags[i].plus.style.opacity = 0; tags[i].label.style.pointerEvents = tags[i].plus.style.pointerEvents = 'none'; return; }
-      // posición sobre el cilindro (el centro del cilindro queda delante del panel central)
-      const th = d * DTH * (1 + (1 - e) * 0.18);
-      m.position.set(RC * Math.sin(th), Math.sin(time * 0.6 + i) * 0.04 - (1 - e) * 0.9, RC * (1 - Math.cos(th)) - (1 - e) * 4.5);
-      m.rotation.y = -th;
-      m.scale.setScalar(1 + focus * 0.045);
-      const fade = 1 - clamp((ad - 2.4) / 2.2, 0, 1);
-      c.mat.uniforms.uBright.value = (0.28 + 0.72 * Math.pow(focus, 0.6)) * (1 - S.dim * 0.65);
-      c.mat.uniforms.uOpacity.value = e * fade * S.mode;
-      c.mat.uniforms.uTime.value = time;
-      c.mat.uniforms.uFlag.value = S.flag;
-      c.mat.uniforms.uPhase.value = S.phase;
-      c.mat.uniforms.uLean.value = S.lean + S.sx;
-      c.mat.uniforms.uSph.value.set(SPH.rx2, SPH.ry2, SPH.amp, SPH.back);
-      c.mat.uniforms.uCy.value = S.sy;
-      c.mat.uniforms.uMouseUV.value.copy(c.muv);
-      m.renderOrder = -Math.round(ad * 10);
-
-      // etiqueta + botón "+" proyectados a pantalla
-      m.updateMatrixWorld();
-      const place = (el, lx, ly, off) => {
-        const lz = BEND_R * (1 - Math.cos(lx / BEND_R));
-        v3.set(Math.sin(lx / BEND_R) * BEND_R, ly, lz).applyMatrix4(m.matrixWorld);
-        const xl = v3.x - S.lean - S.sx, yl = v3.y + 0.1 - S.sy;
-        const hh = clamp(1 - (xl * xl) / SPH.rx2 - (yl * yl) / SPH.ry2, 0, 1);
-        v3.z += (SPH.amp + S.flag * 0.5) * hh * hh * (3 - 2 * hh) - SPH.back * clamp(xl, -3, 6.5);
-        const sc = clamp((camZ / camera.position.distanceTo(v3)) * m.scale.x, 0.4, 1.35);
-        v3.project(camera);
-        const x = (v3.x * 0.5 + 0.5) * width, y = (-v3.y * 0.5 + 0.5) * height;
-        el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) ${off} scale(${sc.toFixed(3)})`;
-      };
-      const vis = e * S.mode * (1 - clamp((ad - 0.4) / 1.4, 0, 1)) * (1 - S.dim);
-      const visPlus = e * S.mode * (1 - clamp((ad - 0.15) / 0.55, 0, 1)) * (1 - S.dim);   // el "+" de los paneles vecinos se apaga antes
-      place(tags[i].label, -CARD_W / 2 + 0.2, -CARD_H / 2 + 0.2, 'translate(0,-100%)');
-      place(tags[i].plus, CARD_W / 2 - 0.3, -CARD_H / 2 + 0.3, 'translate(calc(-100% + 15px),-50%)');   // anclado por la derecha: al abrirse crece hacia la izquierda
-      // abierto con el cursor sobre el proyecto; en táctil (sin cursor), mientras el proyecto está en el centro
-      tags[i].plus.classList.toggle('is-open', !S.dragging && (S.hover === i || (COARSE && ad < 0.3)));
-      tags[i].label.style.opacity = vis.toFixed(3);
-      tags[i].plus.style.opacity = visPlus.toFixed(3);
-      tags[i].label.style.pointerEvents = vis > 0.4 ? 'auto' : 'none';
-
-      tags[i].plus.style.pointerEvents = visPlus > 0.4 ? 'auto' : 'none';
+      placeHit(c, m.visible && !S.open ? op * (1 - S.dim) : 0);
     });
 
-    floorMat.uniforms.uTime.value = dustMat.uniforms.uTime.value = time;
-    floorMat.uniforms.uOffset.value = dustMat.uniforms.uOffset.value = S.pos * SPACING;
-    floorMat.uniforms.uFade.value = 1 - S.dim * 0.45;
-
+    grid.material.uniforms.uFade.value = 1 - S.dim * 0.45;
     bgRenderer.render(bgScene, camera);
     renderer.render(scene, camera);
   }
+  let inView = true;
+  if ('IntersectionObserver' in window) new IntersectionObserver(([en]) => { inView = en.isIntersecting; }).observe(root);
   requestAnimationFrame(frame);
-  if ('IntersectionObserver' in window) new IntersectionObserver(([en]) => (running = en.isIntersecting)).observe(root);
 
   /* ===================== Vista «Destacados / Todos» ===================== */
   const fullEl = $('[data-pf-full]', root);
