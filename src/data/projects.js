@@ -16,11 +16,11 @@ export const projects = [
   {
     // PROYECTO REAL. Portada animada y capturas tomadas de la web (de momento en casuto-cafe.vercel.app; cambiar `url` cuando pase a su dominio).
     slug: 'casuto',
-    // ?v=2: al reemplazar un archivo con el mismo nombre, sube este número para que los navegadores no sigan mostrando el guardado
-    cover: '/projects/casuto/cover.jpg?v=2',
-    coverVideo: '/projects/casuto/hero.mp4?v=2',
+    // ?v=3: al reemplazar un archivo con el mismo nombre, sube este número para que los navegadores no sigan mostrando el guardado
+    cover: '/projects/casuto/cover.jpg?v=3',
+    coverVideo: '/projects/casuto/hero.mp4?v=3',
     // capturas: hero · local y horarios · carta con opciones · pedido listo para WhatsApp · cómo pedir · versión móvil
-    images: [1, 2, 3, 4, 5, 6].map((n) => `/projects/casuto/${n}.jpg${n === 1 ? '?v=2' : ''}`),
+    images: [1, 2, 3, 4, 5, 6].map((n) => `/projects/casuto/${n}.jpg${n === 1 ? '?v=3' : ''}`),
     name: 'Casuto',
     en: { desc: 'Digital menu for a to-go coffee shop in Arequipa: customers choose hot or iced drinks, milk and sweetener, build their order with delivery or pickup and send it ready to the shop’s WhatsApp in seconds.', category: 'Coffee shop · Digital menu and WhatsApp ordering', seo: { title: 'Casuto: digital menu with WhatsApp ordering | GrowLab', description: 'Digital menu for Casuto, a to-go coffee shop in Arequipa: product options, cart, delivery or pickup and orders sent straight to WhatsApp.' } },   // versión en inglés
     // título y descripción para Google (máx. ~60 y ~160 caracteres)

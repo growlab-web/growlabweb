@@ -136,7 +136,7 @@ export async function initPortfolio(root) {
     let coverVideo = null;
     if (p.coverVideo && !SOFT) {
       const video = coverVideo = document.createElement('video');
-      video.muted = true; video.loop = true; video.playsInline = true; video.preload = 'none';   // no se descarga hasta que le toca reproducirse
+      video.muted = true; video.loop = true; video.playsInline = true; video.preload = i === 0 ? 'auto' : 'none';   // el del panel que se ve al entrar se descarga desde el inicio; los demás, cuando les toca reproducirse
       video.setAttribute('muted', ''); video.setAttribute('playsinline', '');
       // el vídeo sustituye a la imagen la primera vez que está reproduciéndose de verdad; arrancarlo y pararlo es cosa del
       // bucle de dibujo (sólo corre cerca del centro del carrusel), así que aquí no se llama a play()
