@@ -226,7 +226,7 @@ main:focus { outline: none; }
 .pf-fig.is-in { opacity: 1; transform: none; }
 .pf-img { display: block; width: 100%; height: auto; }
 video.pf-img { aspect-ratio: 16 / 10; background: #0d111a; object-fit: cover; }      /* grabaciones de la web: reservan su alto antes de cargar */
-.pf-chip--link { text-decoration: none; transition: background .2s, color .2s; }
+.pf-chip--link { text-decoration: none; background: var(--color-secondary); color: #0a0a0a; font-weight: 600; transition: background .2s, color .2s; }   /* «Ver sitio»: en el verde de la marca para que destaque */
 .pf-chip--link:hover { background: #000; color: #fff; }
 .pf-close { position: absolute; right: 18px; top: 18px; z-index: 3; width: 38px; height: 38px; border-radius: 9999px; background: #000; color: #fff; display: grid; place-items: center; border: 0; cursor: pointer; transition: transform .25s, background .2s, color .2s; }
 .pf-close:hover { transform: rotate(90deg); background: var(--color-secondary); color: #000; }
