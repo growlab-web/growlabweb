@@ -7,6 +7,7 @@
  *    teclado y lectores de pantalla, colocados con la misma geometría deformada.
  *  - Suelo: cuadrícula gris que se funde con el fondo, con polvo de partículas flotando. Vista «Todos» y página de proyecto sin cambios.
  *  - En pantallas estrechas el panel conserva la proporción de la portada (no se recorta la información).
+ *  - El panel del centro se ve con sus colores: la sombra de profundidad sólo oscurece los que se alejan hacia la derecha.
  */
 import { AdditiveBlending, BufferAttribute, BufferGeometry, CanvasTexture, GridHelper, Mesh, Points, PerspectiveCamera, PlaneGeometry, SRGBColorSpace, Scene, ShaderMaterial, TextureLoader, Vector2, Vector3, VideoTexture, WebGLRenderer } from 'three';
 import gsap from 'gsap';
@@ -111,7 +112,7 @@ export async function initPortfolio(root) {
       gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
     }`;
   const cardFrag = `${SURF_GLSL}
-    uniform sampler2D uMap, uLabel; uniform float uOpacity, uRadius, uDim; uniform vec2 uSize, uCover;
+    uniform sampler2D uMap, uLabel; uniform float uOpacity, uRadius, uDim, uShade; uniform vec2 uSize, uCover;
     varying vec2 vUv; varying vec2 vFlat; varying float vZ;
     float sdBox(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return length(max(q,0.0)) + min(max(q.x,q.y),0.0) - r; }
     void main(){
@@ -137,9 +138,10 @@ export async function initPortfolio(root) {
       c *= 0.88 + 0.12 * diff;
       vec3 H = normalize(L + vec3(0.0, 0.0, 1.0));
       c += pow(max(dot(n, H), 0.0), 48.0) * 0.35;
-      // profundidad: lo que se aleja se oscurece hacia carbón
+      // profundidad: lo que se aleja se oscurece hacia carbón, salvo en el panel del centro (uShade 0), que se ve con sus colores:
+      // en pantallas estrechas el fondo de la curva cae dentro de él y dejaba una sombra negra sobre su mitad derecha
       float depth = clamp(-vZ / (uD * 1.5), 0.0, 1.0);
-      c = mix(c, vec3(0.059), depth * 0.8);
+      c = mix(c, vec3(0.059), depth * 0.8 * uShade);
       c *= 1.0 - uDim * 0.65;
       gl_FragColor = vec4(c, mask * uOpacity);
     }`;
@@ -201,7 +203,7 @@ export async function initPortfolio(root) {
     labelTex.anisotropy = maxAniso;
     const mat = new ShaderMaterial({
       transparent: true, vertexShader: cardVert, fragmentShader: cardFrag,
-      uniforms: { uMap: { value: tex }, uLabel: { value: labelTex }, uOpacity: { value: 0 }, uDim: { value: 0 }, uRadius: { value: 0.3 }, uSize: { value: new Vector2(1, 1) }, uCover: { value: new Vector2(1, 1) }, uHalfW: { value: 1 }, uD: { value: 1 } },
+      uniforms: { uMap: { value: tex }, uLabel: { value: labelTex }, uOpacity: { value: 0 }, uDim: { value: 0 }, uShade: { value: 1 }, uRadius: { value: 0.3 }, uSize: { value: new Vector2(1, 1) }, uCover: { value: new Vector2(1, 1) }, uHalfW: { value: 1 }, uD: { value: 1 } },
     });
     const mesh = new Mesh(geo, mat);
     mesh.frustumCulled = false;
@@ -429,6 +431,9 @@ export async function initPortfolio(root) {
       m.visible = onScreen && op > 0.001;
       c.mat.uniforms.uOpacity.value = op;
       c.mat.uniforms.uDim.value = S.dim;
+      // sombra de profundidad: nada en el centro, entera a un panel de distancia hacia la derecha (suave al deslizar)
+      const sh = clamp(c.x / G.step, 0, 1);
+      c.mat.uniforms.uShade.value = sh * sh * (3 - 2 * sh);
       if (c.video) {
         const play = onScreen && op > 0.01 && !S.open;
         if (play && c.video.paused && !c.asked) { c.asked = true; c.video.play().catch(() => { c.asked = false; }); }
