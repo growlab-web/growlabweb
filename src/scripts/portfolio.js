@@ -5,9 +5,10 @@
  *  - Rueda / trackpad / arrastre con inercia y sin imán; clic en un vecino lo centra; flechas, Inicio y Enter.
  *  - Nombre y flecha pintados dentro de la textura de cada panel (se deforman con él); botones nativos encima para
  *    teclado y lectores de pantalla, colocados con la misma geometría deformada.
- *  - Suelo: cuadrícula gris que se funde con el fondo. Vista «Todos» y página de proyecto sin cambios.
+ *  - Suelo: cuadrícula gris que se funde con el fondo, con polvo de partículas flotando. Vista «Todos» y página de proyecto sin cambios.
+ *  - En pantallas estrechas el panel conserva la proporción de la portada (no se recorta la información).
  */
-import { CanvasTexture, GridHelper, Mesh, PerspectiveCamera, PlaneGeometry, SRGBColorSpace, Scene, ShaderMaterial, TextureLoader, Vector2, Vector3, VideoTexture, WebGLRenderer } from 'three';
+import { AdditiveBlending, BufferAttribute, BufferGeometry, CanvasTexture, GridHelper, Mesh, Points, PerspectiveCamera, PlaneGeometry, SRGBColorSpace, Scene, ShaderMaterial, TextureLoader, Vector2, Vector3, VideoTexture, WebGLRenderer } from 'three';
 import gsap from 'gsap';
 import { projectsFor } from '../data/projects.js';
 // idioma de la página: textos de los proyectos y direcciones (/portafolio/… o /en/portfolio/…)
@@ -227,6 +228,42 @@ export async function initPortfolio(root) {
   });
   bgScene.add(grid);
 
+  /* ===================== Partículas: polvo que sube despacio y acompaña a la cinta con paralaje ===================== */
+  const DUST = SOFT ? 320 : 950;
+  const dpos = new Float32Array(DUST * 3), dseed = new Float32Array(DUST);
+  for (let i = 0; i < DUST; i++) {
+    dpos[i * 3] = (Math.random() - 0.5) * 160;              // x: −80 … 80 (se repite al desplazarse)
+    dpos[i * 3 + 1] = 0;                                     // y: lo calcula el shader (sube y vuelve a empezar abajo)
+    dpos[i * 3 + 2] = 28 - Math.random() * 110;              // z: delante y detrás de la cinta
+    dseed[i] = Math.random();
+  }
+  const dustGeo = new BufferGeometry();
+  dustGeo.setAttribute('position', new BufferAttribute(dpos, 3));
+  dustGeo.setAttribute('aSeed', new BufferAttribute(dseed, 1));
+  const dustMat = new ShaderMaterial({
+    transparent: true, depthWrite: false, blending: AdditiveBlending,
+    uniforms: { uTime: { value: 0 }, uPR: { value: PR }, uOffset: { value: 0 }, uFade: { value: 1 } },
+    vertexShader: `uniform float uTime, uPR, uOffset; attribute float aSeed; varying float vA; varying float vS;
+      void main(){
+        vec3 p = position;
+        p.y = mod(uTime * (0.5 + aSeed * 1.1) + aSeed * 52.0, 52.0) - 26.0;
+        p.x += sin(uTime * 0.25 + aSeed * 20.0) * 2.0 - uOffset * (0.25 + aSeed * 0.25);
+        p.x = mod(p.x + 80.0, 160.0) - 80.0;
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = clamp(uPR * (2.6 + aSeed * 4.0) * (42.0 / max(-mv.z, 1.0)), 1.2, 10.0 * uPR);
+        float edge = smoothstep(26.0, 20.0, abs(p.y));                                     // aparece y desaparece en los extremos
+        vA = edge * smoothstep(150.0, 30.0, -mv.z) * smoothstep(5.0, 15.0, -mv.z) * (0.35 + 0.65 * (0.5 + 0.5 * sin(uTime * 1.2 + aSeed * 30.0)));
+        vS = aSeed;
+      }`,
+    fragmentShader: `uniform float uFade; varying float vA; varying float vS;
+      void main(){ float d = length(gl_PointCoord - 0.5); float a = smoothstep(0.5, 0.05, d);
+        vec3 c = mix(vec3(0.5, 0.7, 1.0), vec3(0.75, 0.95, 0.55), step(0.82, vS)); gl_FragColor = vec4(c, a * vA * uFade); }`,
+  });
+  const dust = new Points(dustGeo, dustMat);
+  dust.frustumCulled = false;
+  bgScene.add(dust);
+
   /* ===================== Estado ===================== */
   // pos/target: en «proyectos» (1 = un panel más a la derecha); sin imán: queda donde lo deja el gesto
   const S = { pos: 0, target: 0, intro: reduce ? 1 : 0, mode: 1, dim: 0, open: null, started: false, sel: 0 };
@@ -242,6 +279,7 @@ export async function initPortfolio(root) {
     G.wpp = (2 * G.halfH) / height;                                   // unidades de mundo por píxel de pantalla
     G.cardH = 0.52 * 2 * G.halfH;
     G.cardW = Math.min(G.cardH * IMG_ASPECT, 2 * G.halfW * 0.88);      // en pantallas estrechas, como mucho el 88 % del ancho
+    G.cardH = Math.min(G.cardH, G.cardW / IMG_ASPECT);                 // … y conserva la proporción de la portada: no se recorta
     G.gap = 20 * G.wpp;
     G.step = G.cardW + G.gap;
     G.total = N * G.step;
@@ -399,7 +437,9 @@ export async function initPortfolio(root) {
       placeHit(c, m.visible && !S.open ? op * (1 - S.dim) : 0);
     });
 
-    grid.material.uniforms.uFade.value = 1 - S.dim * 0.45;
+    grid.material.uniforms.uFade.value = dustMat.uniforms.uFade.value = 1 - S.dim * 0.45;
+    if (!reduce) dustMat.uniforms.uTime.value += dt;                   // con movimiento reducido el polvo queda quieto
+    dustMat.uniforms.uOffset.value = cur;
     bgRenderer.render(bgScene, camera);
     renderer.render(scene, camera);
   }

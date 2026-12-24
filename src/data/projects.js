@@ -10,7 +10,7 @@
  *
  * Vídeo: en `images` también se puede poner un .mp4 (grabación de la web con sus animaciones); se reproduce solo, en bucle y sin sonido.
  * Portada animada: `coverVideo` (.mp4) sustituye a `cover` en el panel 3D en cuanto puede reproducirse; `cover` queda como imagen inicial.
- * Responsive: `mobile` (capturas de celular m1.jpg … m5.jpg); si existe, la ficha muestra el switch Desktop / Responsive.
+ * Responsive: `mobile` (capturas de celular m1.jpg … m6.jpg); si existe, la ficha muestra el switch Desktop / Responsive.
  * Opcionales: `url` (enlace «Ver sitio» al proyecto publicado) y `result` (si no hay una cifra real, se omite y no se muestra).
  */
 export const projects = [
@@ -20,9 +20,10 @@ export const projects = [
     // ?v=3: al reemplazar un archivo con el mismo nombre, sube este número para que los navegadores no sigan mostrando el guardado
     cover: '/projects/casuto/cover.jpg?v=3',
     coverVideo: '/projects/casuto/hero.mp4?v=3',
-    // capturas: hero · local y horarios · carta con opciones · pedido listo para WhatsApp · cómo pedir · versión móvil
-    images: [1, 2, 3, 4, 5, 6].map((n) => `/projects/casuto/${n}.jpg${n === 1 ? '?v=3' : ''}`),
-    mobile: [1, 2, 3, 4, 5].map((n) => `/projects/casuto/m${n}.jpg`),   // capturas en celular (390 px) para el switch «Responsive»
+    // capturas: hero · local y horarios · carta con opciones · pedido listo para WhatsApp · cómo pedir
+    images: [1, 2, 3, 4, 5].map((n) => `/projects/casuto/${n}.jpg${n === 1 ? '?v=3' : ''}`),
+    // celular (390 px), cada captura empieza al inicio de una sección: hero · local · carta · pedido · pago · cómo pedir
+    mobile: [1, 2, 3, 4, 5, 6].map((n) => `/projects/casuto/m${n}.jpg?v=2`),
     name: 'Casuto',
     en: { desc: 'Digital menu for a to-go coffee shop in Arequipa: customers choose hot or iced drinks, milk and sweetener, build their order with delivery or pickup and send it ready to the shop’s WhatsApp in seconds.', category: 'Coffee shop · Digital menu and WhatsApp ordering', seo: { title: 'Casuto: digital menu with WhatsApp ordering | GrowLab', description: 'Digital menu for Casuto, a to-go coffee shop in Arequipa: product options, cart, delivery or pickup and orders sent straight to WhatsApp.' } },   // versión en inglés
     // título y descripción para Google (máx. ~60 y ~160 caracteres)
@@ -40,9 +41,10 @@ export const projects = [
     slug: 'relengcorp',
     cover: '/projects/relengcorp/cover.jpg',
     coverVideo: '/projects/relengcorp/hero.mp4',      // portada animada del panel 3D: un ciclo completo del hero (sin sonido, en bucle)
-    // capturas: hero · soluciones · cifras · página de servicio · nosotros · portafolio
-    images: [1, 2, 3, 4, 5, 6].map((n) => `/projects/relengcorp/${n}.jpg`),
-    mobile: [1, 2, 3, 4, 5].map((n) => `/projects/relengcorp/m${n}.jpg`),   // capturas en celular (390 px) para el switch «Responsive»
+    // capturas: hero · soluciones · cifras · página de servicio · nosotros · portafolio (cada una termina donde termina su sección)
+    images: [1, 2, 3, 4, 5, 6].map((n) => `/projects/relengcorp/${n}.jpg?v=2`),
+    // celular: hero · soluciones · socio técnico · clientes · cifras · contacto
+    mobile: [1, 2, 3, 4, 5, 6].map((n) => `/projects/relengcorp/m${n}.jpg?v=2`),
     name: 'Relengcorp',
     en: { desc: 'Corporate website for an engineering company specialized in critical operations: seven strategic solutions, project portfolio, clients and blog, with animations that follow the scroll.', category: 'Industrial engineering · Corporate website', seo: { title: 'Relengcorp: industrial engineering website | GrowLab Portfolio', description: 'Corporate website for Relengcorp, an engineering company in critical operations: UX/UI design, web development, animations and conversion tracking.' } },   // versión en inglés
     // título y descripción para Google (máx. ~60 y ~160 caracteres)
@@ -60,9 +62,10 @@ export const projects = [
     slug: 'alpaca-111',
     cover: '/projects/alpaca-111/cover.jpg',
     coverVideo: '/projects/alpaca-111/hero.mp4',
-    // capturas: hero · campaña de temporada · productos destacados · hombre y mujer · colección · ficha de producto
-    images: [1, 2, 3, 4, 5, 6].map((n) => `/projects/alpaca-111/${n}.jpg`),
-    mobile: [1, 2, 3, 4, 5].map((n) => `/projects/alpaca-111/m${n}.jpg`),   // capturas en celular (390 px) para el switch «Responsive»
+    // capturas: hero · regalos de temporada · productos destacados · hombre y mujer · colección · ficha de producto
+    images: [1, 2, 3, 4, 5, 6].map((n) => `/projects/alpaca-111/${n}.jpg?v=2`),
+    // celular: hero · regalos · hombre · ficha de producto · bolsa de compras · newsletter
+    mobile: [1, 2, 3, 4, 5, 6].map((n) => `/projects/alpaca-111/m${n}.jpg?v=2`),
     name: 'Alpaca 111',
     en: { desc: 'Online store for sustainable alpaca fiber fashion for women, men and home: seasonal campaigns, collections, product pages and online checkout.', category: 'Fashion · Ecommerce', seo: { title: 'Alpaca 111: alpaca fashion ecommerce | GrowLab Portfolio', description: 'Sustainable alpaca fiber fashion ecommerce for Alpaca 111: UX/UI design, collections, product pages and online checkout.' } },   // versión en inglés
     // título y descripción para Google (máx. ~60 y ~160 caracteres)
@@ -81,8 +84,9 @@ export const projects = [
     cover: '/projects/pacomarca/cover.jpg',
     coverVideo: '/projects/pacomarca/hero.mp4',
     // capturas: hero · cifras de impacto · fibras · programas · página de fibras · El Quintal del Inca
-    images: [1, 2, 3, 4, 5, 6].map((n) => `/projects/pacomarca/${n}.jpg`),
-    mobile: [1, 2, 3, 4, 5].map((n) => `/projects/pacomarca/m${n}.jpg`),   // capturas en celular (390 px) para el switch «Responsive»
+    images: [1, 2, 3, 4, 5, 6].map((n) => `/projects/pacomarca/${n}.jpg?v=2`),
+    // celular: hero · cifras · ecosistema · programas · fibras · únete
+    mobile: [1, 2, 3, 4, 5, 6].map((n) => `/projects/pacomarca/m${n}.jpg?v=2`),
     name: 'Pacomarca',
     en: { desc: 'Institutional website for the sustainable alpaca ecosystem led by Grupo Inca: scientific research, fibers, social programs and blog, in Spanish and English.', category: 'Sustainability · Institutional website', seo: { title: 'Pacomarca: bilingual institutional website | GrowLab Portfolio', description: 'Spanish and English institutional website for Pacomarca, Grupo Inca’s sustainable alpaca ecosystem: UX/UI design, development and tracking.' } },   // versión en inglés
     // título y descripción para Google (máx. ~60 y ~160 caracteres)
@@ -100,8 +104,9 @@ export const projects = [
     slug: 'kuna',
     cover: '/projects/kuna/cover.jpg',
     // capturas: home · Vikuna · Fall Winter 26 · colección · ficha de producto · home (Sassa de Osma). Las dos últimas las envió el cliente.
-    images: [1, 2, 3, 4, 5, 6].map((n) => `/projects/kuna/${n}.jpg`),
-    mobile: [1, 2, 3, 4, 5].map((n) => `/projects/kuna/m${n}.jpg`),   // capturas en celular (390 px) para el switch «Responsive»
+    images: [1, 2, 3, 4, 5, 6].map((n) => `/projects/kuna/${n}.jpg?v=2`),
+    // celular (páginas diseñadas por GrowLab, no el home): Vikuna · Fall Winter 26 · colección (texto) · colección · ficha de producto · bolsa de compras
+    mobile: [1, 2, 3, 4, 5, 6].map((n) => `/projects/kuna/m${n}.jpg?v=2`),
     name: 'Kuna',
     en: { desc: 'UX/UI design for the online store of KUNA, a Peruvian brand of alpaca and vicuña garments: collection and campaign pages, catalog and product page. The homepage adaptations were made by another agency.', category: 'Luxury fashion · Ecommerce', seo: { title: 'Kuna: luxury ecommerce UX/UI design | GrowLab Portfolio', description: 'UX/UI design for KUNA’s online store, a Peruvian brand of alpaca and vicuña garments: collection, campaign, catalog and product pages.' } },   // versión en inglés
     // título y descripción para Google (máx. ~60 y ~160 caracteres)
