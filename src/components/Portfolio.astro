@@ -91,6 +91,17 @@ const current = projects.find((x) => x.slug === open);
       </div>
 
       <div data-pf-scroll class="pf-right">
+        <!-- switch Desktop / Responsive (se oculta en los proyectos sin capturas de celular) -->
+        <div data-pf-view class="pf-view" role="group" aria-label={t('Vista del proyecto', 'Project view')}>
+          <button type="button" id="proyecto-vista-desktop" data-pf-view-btn="desktop" class="gtm-boton is-on" aria-pressed="true">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="1.5" /><path d="M8 20h8M12 16v4" /></svg>
+            Desktop
+          </button>
+          <button type="button" id="proyecto-vista-responsive" data-pf-view-btn="mobile" class="gtm-boton" aria-pressed="false">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2" /><path d="M11 18.5h2" /></svg>
+            Responsive
+          </button>
+        </div>
         <div data-pf-images class="pf-images"></div>
       </div>
 

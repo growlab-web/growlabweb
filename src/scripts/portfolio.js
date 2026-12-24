@@ -448,8 +448,28 @@ export async function initPortfolio(root) {
     $('[data-pf-services]', modal).innerHTML = p.services.map((s) => `<li>${s}</li>`).join('');
     const prev = projects[(projects.indexOf(p) - 1 + N) % N], next = projects[(projects.indexOf(p) + 1) % N];
     $('[data-pf-prev-name]', modal).textContent = prev.name; $('[data-pf-next-name]', modal).textContent = next.name;
-    // imágenes
+    // switch Desktop / Responsive: sólo si el proyecto tiene capturas de celular (se conserva la vista elegida al pasar de proyecto)
+    const hasMobile = !!(p.mobile && p.mobile.length);
+    viewEl.hidden = !hasMobile;
+    renderImages(p, hasMobile ? view : 'desktop');
+  }
+
+  // vista de la ficha: 'desktop' (capturas de escritorio) o 'mobile' (capturas de celular en marcos de teléfono)
+  let view = 'desktop';
+  const viewEl = $('[data-pf-view]', modal);
+  const viewBtns = $$('[data-pf-view-btn]', modal);
+  function renderImages(p, v) {
+    viewBtns.forEach((b) => { const on = b.dataset.pfViewBtn === v; b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', String(on)); });
+    imagesEl.classList.toggle('is-mobile', v === 'mobile');
     imagesEl.innerHTML = '';
+    if (v === 'mobile') {
+      p.mobile.forEach((src, k) => {
+        const im = new Image(); im.loading = k < 2 ? 'eager' : 'lazy'; im.decoding = 'async'; im.src = src; im.width = 600; im.height = 1300;
+        im.alt = EN ? `${p.name} on mobile` : `${p.name} en celular`;
+        const fig = document.createElement('figure'); fig.className = 'pf-fig pf-fig--phone'; im.className = 'pf-img'; fig.append(im); imagesEl.append(fig);
+      });
+      observeImages(); return;
+    }
     if (!imgCache.has(p.slug)) imgCache.set(p.slug, projectImageKinds(p).map((k) => makeArt(p, k, 1400, 880)));
     // cada entrada es una imagen o, si acaba en .mp4/.webm, una grabación de la web que se reproduce sola (sin sonido y en bucle)
     const media = (src) => {
@@ -463,6 +483,10 @@ export async function initPortfolio(root) {
     };
     const imgs = (p.images && p.images.length) ? p.images.map(media) : imgCache.get(p.slug);
     imgs.forEach((el) => { const fig = document.createElement('figure'); fig.className = 'pf-fig'; el.className = 'pf-img'; fig.append(el); imagesEl.append(fig); });
+    observeImages();
+  }
+
+  function observeImages() {
     scroller.scrollTop = 0; ring.style.strokeDashoffset = RING_LEN;
     if ('IntersectionObserver' in window) {
       const io = new IntersectionObserver((es) => es.forEach((en) => { if (en.isIntersecting) { en.target.classList.add('is-in'); io.unobserve(en.target); } }), { root: scroller, threshold: 0.15 });
@@ -472,6 +496,15 @@ export async function initPortfolio(root) {
       $$('video', imagesEl).forEach((v) => vio.observe(v));
     } else { $$('.pf-fig', imagesEl).forEach((f) => f.classList.add('is-in')); $$('video', imagesEl).forEach((v) => { v.controls = true; }); }
   }
+
+  viewBtns.forEach((b) => b.addEventListener('click', () => {
+    const p = getProject(S.open); const v = b.dataset.pfViewBtn;
+    if (!p || v === view) return;
+    view = v;
+    track('project_device_view', { project: p.slug, view: v });
+    if (reduce) { renderImages(p, v); return; }
+    gsap.to(imagesEl, { opacity: 0, y: 10, duration: 0.2, ease: 'power2.in', onComplete: () => { renderImages(p, v); gsap.fromTo(imagesEl, { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.45, ease: 'power3.out' }); } });
+  }));
 
   scroller.addEventListener('scroll', () => {
     const max = scroller.scrollHeight - scroller.clientHeight;
